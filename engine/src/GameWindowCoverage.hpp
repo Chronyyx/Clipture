@@ -15,6 +15,9 @@ struct GameWindowCoverage {
     bool covers = false;
     std::string reason;
     std::vector<HWND> overlays;  // bottom to top
+    // The game is the visible foreground window, so what is above it can
+    // change without any window event and has to be watched.
+    bool inFront = true;
 };
 
 GameWindowCoverage gameWindowCoverage(HWND game, HMONITOR monitor);

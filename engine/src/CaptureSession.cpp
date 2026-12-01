@@ -179,6 +179,20 @@ struct CaptureSession::Impl {
             backend->stop();
             if (stopToken.stop_requested() || outcome == capture::BackendOutcome::Stopped) break;
 
+            if (outcome == capture::BackendOutcome::Restart) {
+                // The source went silent: same backend, fresh device, item and
+                // frame pool. The output is looked up again in case it changed.
+                shared->beginEpoch();
+                capture::SelectedOutput refreshedOutput;
+                if (capture::selectOutput(monitorId, refreshedOutput)) {
+                    selectedOutput = std::move(refreshedOutput);
+                    shared->setSelectedOutput(selectedOutput);
+                }
+                std::cerr << "[capture] Restarting " << captureBackendKindName(kind)
+                          << ": the source stopped delivering frames.\n";
+                continue;
+            }
+
             if (kind == CaptureBackendKind::WgcWindow) {
                 const auto reason = shared->snapshot().fallbackReason;
                 fallBackFromWindow(
@@ -396,6 +410,11 @@ void CaptureSession::setHybridGameWindow(void* window) {
     if (impl_->shared->hybridGameWindow.exchange(window, std::memory_order_acq_rel) != window) {
         impl_->shared->wakeBackend();
     }
+}
+
+void CaptureSession::setForegroundGameWindow(void* window) {
+    // Read at the encoder's ticks only once capture has been silent, so no wake.
+    impl_->shared->foregroundGameWindow.store(window, std::memory_order_release);
 }
 
 void CaptureSession::setTargetFps(int fps) {

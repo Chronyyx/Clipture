@@ -54,6 +54,9 @@ struct FrameRecord {
 
 std::atomic<bool> g_start{false};
 std::atomic<bool> g_stop{false};
+// Alt-tab stand-ins for focus tests: minimize, then restore and take the foreground.
+std::atomic<bool> g_minimize{false};
+std::atomic<bool> g_focus{false};
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
@@ -127,11 +130,14 @@ bool parseOptions(int argc, char** argv, Options& options) {
     return true;
 }
 
-// Control lines on stdin: "start" begins the timeline; "stop" or EOF exits.
+// Control lines on stdin: "start" begins the timeline; "hide" minimizes the
+// window and "focus" brings it back to the front; "stop" or EOF exits.
 void readControl() {
     std::string line;
     while (std::getline(std::cin, line)) {
         if (line == "start") g_start = true;
+        if (line == "hide") g_minimize = true;
+        if (line == "focus") g_focus = true;
         if (line == "stop") break;
     }
     g_stop = true;
@@ -267,6 +273,13 @@ int main(int argc, char** argv) {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
         QueryPerformanceCounter(&now);
         const int64_t nowUs = micros(now);
+        if (g_minimize.exchange(false)) ShowWindow(window, SW_MINIMIZE);
+        if (g_focus.exchange(false)) {
+            ShowWindow(window, SW_RESTORE);
+            const bool front = takeForeground(window);
+            std::printf("{\"event\":\"focus\",\"foreground\":%s}\n", front ? "true" : "false");
+            std::fflush(stdout);
+        }
         if (g_start && startedUs < 0) {
             startedUs = nowUs;
             takeForeground(window);

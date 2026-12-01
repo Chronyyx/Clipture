@@ -181,6 +181,11 @@ void Engine::refreshPacketCounts() {
     diagnostics_.captureRecreationAttempts = captureStats.recreationAttempts;
     diagnostics_.captureRecreationSuccesses = captureStats.recreationSuccesses;
     diagnostics_.captureFallbacks = captureStats.fallbackCount;
+    diagnostics_.captureStallRestarts = captureStats.stallRestarts;
+    diagnostics_.captureLastStallSilenceMs = captureStats.lastStallSilenceMs;
+    diagnostics_.captureLastStallAcquired = captureStats.lastStallAcquired;
+    diagnostics_.captureLastStallRejectedTimestamps = captureStats.lastStallRejectedTimestamps;
+    diagnostics_.captureLastStallCallbackErrors = captureStats.lastStallCallbackErrors;
     diagnostics_.captureClockMode = captureStats.clockMode;
     diagnostics_.captureClockTickRequests = captureStats.clockTickRequests;
     diagnostics_.captureClockTickWakeups = captureStats.clockTickWakeups;

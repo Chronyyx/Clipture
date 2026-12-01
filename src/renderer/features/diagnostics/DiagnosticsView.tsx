@@ -72,6 +72,7 @@ export function DiagnosticsView({ diagnostics }: { diagnostics: EngineDiagnostic
     ["DXGI recreation attempts", String(diagnostics.captureRecreationAttempts)],
     ["DXGI recreation successes", String(diagnostics.captureRecreationSuccesses)],
     ["Capture fallbacks", String(diagnostics.captureFallbacks)],
+    ["Silent capture rebuilds", String(diagnostics.captureStallRestarts ?? 0)],
     ["Encoder", diagnostics.activeEncoder],
     ["Encoder mode", diagnostics.encoderMode],
     ["GPU", diagnostics.gpu],

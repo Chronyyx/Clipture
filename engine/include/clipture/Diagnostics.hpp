@@ -42,6 +42,13 @@ struct Diagnostics {
     uint64_t captureRecreationAttempts = 0;
     uint64_t captureRecreationSuccesses = 0;
     uint64_t captureFallbacks = 0;
+    // Rebuilds of a capture that went silent with a game in front, and the
+    // last one's silence and counters since its last new picture.
+    uint64_t captureStallRestarts = 0;
+    uint64_t captureLastStallSilenceMs = 0;
+    uint64_t captureLastStallAcquired = 0;
+    uint64_t captureLastStallRejectedTimestamps = 0;
+    uint64_t captureLastStallCallbackErrors = 0;
     std::string captureClockMode = "capture-sampled";
     uint64_t captureClockTickRequests = 0;
     uint64_t captureClockTickWakeups = 0;

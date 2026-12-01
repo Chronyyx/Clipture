@@ -2,6 +2,7 @@
 
 #include "clipture/CaptureBackendPolicy.hpp"
 #include "clipture/CaptureSession.hpp"
+#include "clipture/CaptureStallWatch.hpp"
 #include "clipture/CaptureTickGate.hpp"
 #include "clipture/FrameQueue.hpp"
 #include "clipture/SlotPoolUsage.hpp"
@@ -72,6 +73,16 @@ struct CaptureSharedState {
     std::atomic<uint64_t> recreationAttempts = 0;
     std::atomic<uint64_t> recreationSuccesses = 0;
     std::atomic<uint64_t> fallbackCount = 0;
+    // Capture rebuilt because it went silent with a game in front, and what
+    // the last such stall looked like (CaptureStallWatch).
+    std::atomic<uint64_t> stallRestarts = 0;
+    std::atomic<uint64_t> lastStallSilenceMs = 0;
+    std::atomic<uint64_t> lastStallAcquired = 0;
+    std::atomic<uint64_t> lastStallRejectedTimestamps = 0;
+    std::atomic<uint64_t> lastStallCallbackErrors = 0;
+    // Outlives each backend so the back-off carries across rebuilds. Only the
+    // encoder's tick hook touches it.
+    CaptureStallWatch stallWatch;
     // First failing GetDeviceRemovedReason seen on a capture device; 0 while fine.
     std::atomic<long> deviceRemovedHr = 0;
     std::atomic<bool> running = false;
@@ -81,6 +92,9 @@ struct CaptureSharedState {
     // Detected game window that monitor WGC may record in place of the desktop
     // while it covers the monitor unobstructed. Survives backend restarts.
     std::atomic<void*> hybridGameWindow = nullptr;
+    // The known game in front on this monitor at the last detection pass,
+    // whatever the capture policy (CaptureSession::setForegroundGameWindow).
+    std::atomic<void*> foregroundGameWindow = nullptr;
     // What the recording shows and since when (monotonic), written only when
     // capture starts or hybrid capture switches source.
     std::atomic<bool> recordingGameWindow = false;
@@ -113,15 +127,15 @@ struct CaptureSharedState {
     mutable double smoothedFreshFps = 0.0;
     mutable int64_t lastSmoothedFreshTime100ns = 0;
 
-    // A backend's control loop sleeps between polls; this wakes it at once
-    // when something it acts on changed (hybrid game window, recording rate,
-    // a failure).
-    std::mutex backendWakeMutex;
-    std::condition_variable_any backendWakeCondition;
-    bool backendWakePending = false;
+    // The backend thread waits for something it acts on to change (hybrid
+    // game window, recording rate, a failure, a stall); this wakes it.
+    // Auto-reset: a wake before the wait still ends it (BackendWait).
+    HANDLE backendWakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     void wakeBackend();
-    // Returns at wakeBackend(), a stop request or `timeout`.
-    void waitForBackendWake(std::stop_token stopToken, std::chrono::milliseconds timeout);
+    CaptureSharedState() = default;
+    CaptureSharedState(const CaptureSharedState&) = delete;
+    CaptureSharedState& operator=(const CaptureSharedState&) = delete;
+    ~CaptureSharedState();
 
     void resetForStart(
         FrameQueue* queue,
@@ -194,6 +208,8 @@ enum class BackendOutcome {
     Stopped,
     Failed,
     RequestFallback,
+    // Start the same backend again on a fresh device and source.
+    Restart,
 };
 
 struct BackendStartResult {

@@ -59,6 +59,12 @@ void Engine::gameDetectionLoop() {
             if (adminHotkeyRelay_) {
                 adminHotkeyRelay_->observeForegroundGame(foregroundAdminGame(foreground, fgApp, fgIsGame));
             }
+            if (captureSession_) {
+                // Whatever the capture policy: a silent capture is rebuilt only
+                // with a game in front (CaptureStallWatch).
+                captureSession_->setForegroundGameWindow(
+                    detectForegroundGameCaptureTarget(foreground, foregroundIsKnownGame, activeMonitor).window);
+            }
             if (experimentalGameWindowCaptureEnabled()) {
                 const auto gameCaptureTarget =
                     detectForegroundGameCaptureTarget(foreground, foregroundIsKnownGame, activeMonitor);

@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [1.9.8] - 2026-12-01
+
+### Recording
+
+- **Frozen recordings fix themselves:** Monitor recording could stop getting new pictures partway through a session while the game kept running, in Roblox, Deadlock, Fortnite and Marvel Rivals among others. Clipture kept recording at full frame rate, but every clip saved from then on showed one still picture, until Clipture was restarted, sometimes hours later. Clipture now notices when the recording has had no new picture for 3 seconds while a game is in front, and rebuilds the capture on its own, so a freeze lasts a few seconds instead of the rest of the session. A game showing a truly still screen is left alone after the first try: each further rebuild waits twice as long, up to a minute, until pictures flow again.
+
+### Performance
+
+- **Recording sleeps when there is nothing to watch:** With a game open in the background (alt-tabbed), Clipture checked 40 times a second whether the game was back in front. It now waits for Windows to report a window switch and does nothing until then. With no game running it no longer wakes once a second either: Windows reports a lost graphics device on its own. While a game is in front the checks continue as before, and cost slightly less.
+
+### Telemetry
+
+- **Says why a recording froze:** Each automatic rebuild reports how long the recording had no new picture and whether Windows had stopped sending pictures or was sending ones Clipture threw away. Every minute also carries those counts, so a freeze can be traced to its cause.
+
 ## [1.9.7] - 2026-11-28
 
 ### Recording

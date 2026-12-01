@@ -1,4 +1,5 @@
 #include "WgcCaptureBackend.hpp"
+#include "BackendWait.hpp"
 #include "GameFrameProbe.hpp"
 #include "GameWindowCoverage.hpp"
 #include "OverlayWindowCapture.hpp"
@@ -85,6 +86,34 @@ void injectTestPrepareStall() {
     std::this_thread::sleep_for(std::chrono::microseconds(config.ms * 1000));
 }
 
+// Fault injection for recovery tests: CLIPTURE_TEST_CAPTURE_STALL="<mode>,<afterMs>"
+// stops monitor capture <afterMs> after the process's first WGC backend
+// starts, as friends' captures stopped in the field: "reject" makes every
+// later frame stale to the timestamp gate; "silent" leaves the monitor pool
+// undrained, so Windows stops delivering. A rebuilt backend is unaffected.
+struct TestCaptureStall {
+    enum class Mode { None, Reject, Silent } mode = Mode::None;
+    int64_t after100ns = 0;
+};
+
+TestCaptureStall claimTestCaptureStall() {
+    static const TestCaptureStall config = [] {
+        TestCaptureStall result;
+        const char* value = std::getenv("CLIPTURE_TEST_CAPTURE_STALL");
+        if (!value) return result;
+        char mode[16] {};
+        int afterMs = 0;
+        if (std::sscanf(value, "%15[a-z],%d", mode, &afterMs) != 2 || afterMs < 0) return result;
+        if (std::string(mode) == "reject") result.mode = TestCaptureStall::Mode::Reject;
+        if (std::string(mode) == "silent") result.mode = TestCaptureStall::Mode::Silent;
+        result.after100ns = int64_t {afterMs} * 10'000;
+        return result;
+    }();
+    static std::atomic<bool> claimed = false;
+    if (config.mode == TestCaptureStall::Mode::None || claimed.exchange(true)) return {};
+    return config;
+}
+
 }  // namespace
 
 struct WgcCaptureBackend::Impl {
@@ -114,6 +143,24 @@ struct WgcCaptureBackend::Impl {
     std::string failureReason;
     std::atomic<bool> failed = false;
     std::atomic<bool> started = false;
+    // Set at an encoder tick when the monitor source went silent (watchForStall).
+    std::atomic<bool> restartRequested = false;
+    // CLIPTURE_TEST_CAPTURE_STALL; `testStallAt100ns` is set when capture starts.
+    TestCaptureStall testStall = window ? TestCaptureStall {} : claimTestCaptureStall();
+    int64_t testStallAt100ns = 0;
+    static constexpr int64_t kPoisonedClock = INT64_MAX / 2;
+    bool testStallReported = false;  // guarded by callbackMutex
+
+    // Called with callbackMutex held.
+    bool testStallActive(TestCaptureStall::Mode mode) {
+        if (testStall.mode != mode || !testStallAt100ns || monotonicNow100ns() < testStallAt100ns) return false;
+        if (!testStallReported) {
+            testStallReported = true;
+            std::cerr << "[capture] Test fault: monitor capture "
+                      << (mode == TestCaptureStall::Mode::Reject ? "rejects every frame" : "stops draining") << ".\n";
+        }
+        return true;
+    }
     // A recorded-source frame not yet copied or tone-mapped (HeldFrame.hpp).
     struct PendingFrame {
         winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame frame { nullptr };
@@ -249,6 +296,39 @@ struct WgcCaptureBackend::Impl {
             dropGapFill();
         }
         gameQueuedSinceTick = false;
+        watchForStall();
+    }
+
+    // At each encoder tick: a monitor capture that published nothing new for a
+    // while with a game in front is rebuilt by the backend thread, which this
+    // wakes. Nothing polls for it (CaptureStallWatch).
+    void watchForStall() {
+        if (window || restartRequested.load(std::memory_order_relaxed)) return;
+        const CaptureStallWatch::Counters counters {
+            shared->acquiredUpdates.load(std::memory_order_relaxed),
+            shared->nonMonotonicTimestamps.load(std::memory_order_relaxed),
+            shared->callbackErrors.load(std::memory_order_relaxed),
+        };
+        const auto stall = shared->stallWatch.tick(
+            monotonicNow100ns(),
+            shared->lastPublishedSteady100ns.load(std::memory_order_acquire),
+            counters,
+            [this] {
+                const auto game = static_cast<HWND>(shared->foregroundGameWindow.load(std::memory_order_acquire));
+                return game && GetForegroundWindow() == game && !IsIconic(game);
+            });
+        if (!stall) return;
+        shared->lastStallSilenceMs.store(static_cast<uint64_t>(stall->silence100ns / 10'000), std::memory_order_relaxed);
+        shared->lastStallAcquired.store(stall->during.acquired, std::memory_order_relaxed);
+        shared->lastStallRejectedTimestamps.store(stall->during.rejectedTimestamps, std::memory_order_relaxed);
+        shared->lastStallCallbackErrors.store(stall->during.callbackErrors, std::memory_order_relaxed);
+        shared->stallRestarts.fetch_add(1, std::memory_order_relaxed);
+        std::cerr << "[capture] WGC monitor capture silent for " << stall->silence100ns / 10'000
+                  << " ms with a game in front (acquired=" << stall->during.acquired
+                  << " rejected=" << stall->during.rejectedTimestamps
+                  << " errors=" << stall->during.callbackErrors << "); rebuilding.\n";
+        restartRequested.store(true, std::memory_order_release);
+        shared->wakeBackend();
     }
 
     static void closePending(PendingFrame pending) {
@@ -304,6 +384,7 @@ struct WgcCaptureBackend::Impl {
         try {
             std::lock_guard callbackLock(callbackMutex);
             if (!started.load(std::memory_order_acquire)) return;
+            if (!fromGame && testStallActive(TestCaptureStall::Mode::Silent)) return;
             if (fromGame && !game.verified) {
                 verifyGameFrames(sender);
                 return;
@@ -369,6 +450,9 @@ struct WgcCaptureBackend::Impl {
                 }
 
                 const int64_t sourceRelative100ns = frame.SystemRelativeTime().count();
+                if (testStallActive(TestCaptureStall::Mode::Reject) && sourceClock.last() < kPoisonedClock) {
+                    sourceClock.accept(kPoisonedClock);
+                }
                 if (!sourceClock.accept(sourceRelative100ns)) {
                     ++shared->nonMonotonicTimestamps;
                     if (!sourceClockRejectionLogged) {
@@ -583,15 +667,17 @@ struct WgcCaptureBackend::Impl {
                   << " fps=" << fps << '\n';
     }
 
-    void updateHybrid() {
-        if (window || !capturePipelinePolicy().hybridGameCapture) return;
+    // Returns whether the game window is in front: what is above it then has
+    // to be watched on a short poll, since no window event reports it all.
+    bool updateHybrid() {
+        if (window || !capturePipelinePolicy().hybridGameCapture) return false;
         auto wanted = static_cast<HWND>(shared->hybridGameWindow.load(std::memory_order_acquire));
         if (wanted && !IsWindow(wanted)) wanted = nullptr;
         if (wanted != game.window) {
             closeGame();
             if (wanted && wanted != failedGameWindow) openGame(wanted);
         }
-        if (!game.session) return;
+        if (!game.session) return false;
 
         auto coverage = gameWindowCoverage(game.window, output.desc.Monitor);
         if (coverage.covers && !coverage.overlays.empty() && !overlayCompositor) {
@@ -632,7 +718,7 @@ struct WgcCaptureBackend::Impl {
                 }
             }
             setRecordGame(false, coverage.reason);
-            return;
+            return coverage.inFront;
         }
         if (!lastCoverageReason.empty()) {
             if (auto* queue = shared->frameQueue.load(std::memory_order_acquire)) {
@@ -643,6 +729,7 @@ struct WgcCaptureBackend::Impl {
         const int64_t now = monotonicNow100ns();
         if (!coveredSince100ns) coveredSince100ns = now;
         if (now - coveredSince100ns >= kGameSwitchDelay100ns) setRecordGame(true, {});
+        return true;
     }
 };
 
@@ -758,6 +845,9 @@ BackendStartResult WgcCaptureBackend::start() {
         }
         state.shared->recordingGameWindow.store(false, std::memory_order_relaxed);
         state.shared->recordedSourceSince100ns.store(monotonicNow100ns(), std::memory_order_relaxed);
+        if (state.testStall.mode != TestCaptureStall::Mode::None) {
+            state.testStallAt100ns = monotonicNow100ns() + state.testStall.after100ns;
+        }
         state.started.store(true, std::memory_order_release);
         if (capturePipelinePolicy().holdUntilTick) {
             if (auto* queue = state.shared->frameQueue.load(std::memory_order_acquire)) {
@@ -795,19 +885,29 @@ BackendStartResult WgcCaptureBackend::start() {
 }
 
 BackendOutcome WgcCaptureBackend::run(std::stop_token stopToken) {
-    // What is above an open game window has to be polled. With none open the
-    // loop only sleeps: a new game window, a rate change and a failure wake it.
+    // While the hybrid game window is in front, what is above it has to be
+    // polled: Windows has no event for a window fading in or turning hidden
+    // from capture, and a location hook would fire on every cursor move.
+    // Otherwise the thread sleeps until something it acts on happens: a wake
+    // (game window, rate, failure, stall, stop), the device being removed, or
+    // another window coming to the front.
     constexpr auto kCoveragePoll = std::chrono::milliseconds(25);
-    constexpr auto kIdlePoll = std::chrono::seconds(1);
-    auto nextDeviceCheck = std::chrono::steady_clock::now() + std::chrono::seconds(1);
-    while (!stopToken.stop_requested() && !impl_->failed.load(std::memory_order_acquire)) {
+    // Only where Windows cannot signal device removal.
+    constexpr auto kDeviceCheckPoll = std::chrono::milliseconds(1000);
+    BackendWait wait(impl_->shared->backendWakeEvent, impl_->d3dDevice.Get());
+    std::stop_callback wakeOnStop(stopToken, [shared = impl_->shared] { shared->wakeBackend(); });
+    auto nextDeviceCheck = std::chrono::steady_clock::now() + kDeviceCheckPoll;
+    while (!stopToken.stop_requested() && !impl_->failed.load(std::memory_order_acquire) &&
+           !impl_->restartRequested.load(std::memory_order_acquire)) {
         impl_->refreshUpdateInterval();
-        impl_->updateHybrid();
+        const bool gameInFront = impl_->updateHybrid();
         // A driver reset can remove the device while every WGC call still
-        // succeeds and no frame ever arrives again. Checked about once a second.
+        // succeeds and no frame ever arrives again. Looked at when Windows
+        // signals it, or once a second where it cannot.
         const auto now = std::chrono::steady_clock::now();
-        if (now >= nextDeviceCheck && impl_->d3dDevice) {
-            nextDeviceCheck = now + std::chrono::seconds(1);
+        const bool checkDevice = wait.signalsDeviceRemoval() ? wait.deviceRemovalSignaled() : now >= nextDeviceCheck;
+        if (checkDevice && impl_->d3dDevice) {
+            nextDeviceCheck = now + kDeviceCheckPoll;
             const HRESULT removed = impl_->d3dDevice->GetDeviceRemovedReason();
             if (FAILED(removed)) {
                 long expected = 0;
@@ -816,11 +916,14 @@ BackendOutcome WgcCaptureBackend::run(std::stop_token stopToken) {
                 break;
             }
         }
-        impl_->shared->waitForBackendWake(
-            stopToken,
-            impl_->game.session ? std::chrono::milliseconds(kCoveragePoll) : std::chrono::milliseconds(kIdlePoll));
+        if (gameInFront) wait.poll(kCoveragePoll);
+        else if (!wait.signalsDeviceRemoval()) wait.wait(kDeviceCheckPoll);
+        else wait.wait(std::nullopt);
     }
     if (stopToken.stop_requested()) return BackendOutcome::Stopped;
+    if (!impl_->failed.load(std::memory_order_acquire) && impl_->restartRequested.load(std::memory_order_acquire)) {
+        return BackendOutcome::Restart;
+    }
     const std::string reason = impl_->failure();
     impl_->shared->setStatus(reason.empty() ? "Windows.Graphics.Capture stopped unexpectedly." : reason);
     return BackendOutcome::Failed;

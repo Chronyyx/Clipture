@@ -155,6 +155,13 @@ pub struct Minute {
     /// lowercase), empty at the desktop or in other apps. Since 1.9.3.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub game: String,
+    /// Frames Windows handed to capture, frames rejected for a stale
+    /// timestamp, and capture callback errors over the minute. With
+    /// `capture_fps_mean` near 0 they tell a source that stopped delivering
+    /// from one whose frames are all thrown away. Since 1.9.8.
+    pub capture_acquired: u64,
+    pub capture_rejected_timestamps: u64,
+    pub capture_callback_errors: u64,
 }
 
 /// The 2-second samples around a detected problem: up to 60 s before the
@@ -352,7 +359,8 @@ mod tests {
             "encoderQueueP95MaxUs", "gpuSchedulingClass", "inputMapP95MaxUs", "minute",
             "nvencCallP95MaxUs", "outputFpsMean", "outputFpsMin", "reasons", "replayQueuedMaxBytes", "replayRamFallbackMaxBytes",
             "samples", "vramAdapterMaxMb", "vramProcessMaxMb", "worstPressure", "realtimeSeconds", "gameFrontSeconds",
-            "heldSeconds", "droppedRealtime", "droppedNormal",
+            "heldSeconds", "droppedRealtime", "droppedNormal", "captureAcquired", "captureRejectedTimestamps",
+            "captureCallbackErrors",
         ];
         minute.sort_unstable();
         assert_eq!(keys(&serde_json::to_value(Minute::default()).unwrap()), minute);

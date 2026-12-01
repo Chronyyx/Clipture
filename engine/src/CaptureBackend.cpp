@@ -332,6 +332,7 @@ void CaptureSharedState::resetForStart(
     maximumFrameInterval100ns.store(0);
     lastPublishedPts100ns.store(0);
     lastPublishedSteady100ns.store(0);
+    stallWatch = {};  // no backend runs yet, so no tick hook either
     hdrTonemappingActive.store(false);
     running.store(false);
     acquireWaitLatency.clear();
@@ -410,17 +411,11 @@ void CaptureSharedState::setActiveBackend(CaptureBackendKind kind) {
 }
 
 void CaptureSharedState::wakeBackend() {
-    {
-        std::lock_guard lock(backendWakeMutex);
-        backendWakePending = true;
-    }
-    backendWakeCondition.notify_all();
+    if (backendWakeEvent) SetEvent(backendWakeEvent);
 }
 
-void CaptureSharedState::waitForBackendWake(std::stop_token stopToken, std::chrono::milliseconds timeout) {
-    std::unique_lock lock(backendWakeMutex);
-    backendWakeCondition.wait_for(lock, stopToken, timeout, [this] { return backendWakePending; });
-    backendWakePending = false;
+CaptureSharedState::~CaptureSharedState() {
+    if (backendWakeEvent) CloseHandle(backendWakeEvent);
 }
 
 bool CaptureSharedState::selectFrameTimestamp(
@@ -514,6 +509,11 @@ CaptureRuntimeStats CaptureSharedState::snapshot() const {
     result.recreationAttempts = recreationAttempts.load(std::memory_order_relaxed);
     result.recreationSuccesses = recreationSuccesses.load(std::memory_order_relaxed);
     result.fallbackCount = fallbackCount.load(std::memory_order_relaxed);
+    result.stallRestarts = stallRestarts.load(std::memory_order_relaxed);
+    result.lastStallSilenceMs = lastStallSilenceMs.load(std::memory_order_relaxed);
+    result.lastStallAcquired = lastStallAcquired.load(std::memory_order_relaxed);
+    result.lastStallRejectedTimestamps = lastStallRejectedTimestamps.load(std::memory_order_relaxed);
+    result.lastStallCallbackErrors = lastStallCallbackErrors.load(std::memory_order_relaxed);
     if (auto* tickGate = captureTickGate.load(std::memory_order_acquire)) {
         const auto tickStats = tickGate->stats();
         result.clockMode = tickStats.active

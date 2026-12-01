@@ -35,6 +35,9 @@ must use the same value (the trial runner reuses the baseline's).
 
 Without `--autostart` the window renders a `lead` phase until a `start` line on
 stdin, then the timeline, then a `tail` phase until `stop` or EOF. Esc quits.
+`hide` minimizes the window and `focus` restores it and takes the foreground
+(printing `{"event":"focus","foreground":true|false}`): an alt-tab away and
+back, for tests of what recording does while the game is not in front.
 It writes `frames.csv` (counter, phase, present time) and `summary.json`
 (per-phase frame rate and frame-time percentiles) to `--out`.
 

@@ -27,6 +27,11 @@ const COUNTER_EVENTS: [(&str, &str, Level); 4] = [
     ("replayArchiveWriteFailures", "replay_write_failure", Level::Error),
 ];
 
+/// Capture counters summed per minute: with no fresh picture they tell a
+/// source that stopped delivering (nothing acquired) from one whose frames are
+/// all thrown away (rejected timestamps, callback errors).
+const CAPTURE_COUNTERS: [&str; 3] = ["captureAcquiredUpdates", "captureNonMonotonicTimestamps", "captureCallbackErrors"];
+
 /// Samples kept before a trigger (60 s) and taken after it (30 s).
 const INCIDENT_BEFORE: usize = 30;
 const INCIDENT_AFTER: usize = 15;
@@ -79,6 +84,8 @@ struct Bucket {
     held_ms: i64,
     dropped_realtime: f64,
     dropped_normal: f64,
+    /// Increases of `CAPTURE_COUNTERS`, in that order.
+    capture_counts: [f64; 3],
     /// Time each known game was in front, to name the minute's game.
     games: BTreeMap<String, i64>,
 }
@@ -253,7 +260,11 @@ impl Recorder {
 
     /// Every counter the recorder diffs, so the first sample sets a baseline.
     fn counter_keys() -> impl Iterator<Item = &'static str> {
-        ["droppedFrames"].into_iter().chain(REASONS.iter().map(|(_, field)| *field)).chain(COUNTER_EVENTS.iter().map(|(field, _, _)| *field))
+        ["droppedFrames", "captureStallRestarts"]
+            .into_iter()
+            .chain(REASONS.iter().map(|(_, field)| *field))
+            .chain(COUNTER_EVENTS.iter().map(|(field, _, _)| *field))
+            .chain(CAPTURE_COUNTERS)
     }
 
     /// The increase since the last sample. A smaller value means a new
@@ -381,6 +392,24 @@ impl Recorder {
                 }
                 self.event(&mut out, now_ms, event);
             }
+        }
+        let capture_counts = CAPTURE_COUNTERS.map(|field| self.delta(diagnostics, field));
+        // The engine rebuilt a capture that went silent with a game in front;
+        // the counters since its last new picture say why it was silent.
+        let stall_restarts = self.delta(diagnostics, "captureStallRestarts");
+        if stall_restarts > 0.0 && !baseline {
+            let count = |field: &str| number(diagnostics, field) as u64;
+            let mut event = Event::new(Level::Warn, "capture_restarted")
+                .with("silenceMs", count("captureLastStallSilenceMs"))
+                .with("acquired", count("captureLastStallAcquired"))
+                .with("rejectedTimestamps", count("captureLastStallRejectedTimestamps"))
+                .with("callbackErrors", count("captureLastStallCallbackErrors"));
+            event.count = stall_restarts as u32;
+            let game = text(diagnostics, "gpuPriorityForeground");
+            if !game.is_empty() {
+                event = event.with("game", game);
+            }
+            self.event(&mut out, now_ms, event);
         }
         let gpu_starved = self.delta(diagnostics, "gpuStarvationLossyWindows");
         // A gauge, not a counter: what matters is the replay buffer starting
@@ -540,6 +569,9 @@ impl Recorder {
             bucket.desktop_fps.push(fps);
         }
         bucket.dropped += dropped;
+        for (slot, value) in bucket.capture_counts.iter_mut().zip(capture_counts) {
+            *slot += value;
+        }
         for (name, value) in reasons {
             *bucket.reasons.entry(name).or_default() += value;
         }
@@ -614,6 +646,9 @@ impl Recorder {
             dropped_realtime: bucket.dropped_realtime as u64,
             dropped_normal: bucket.dropped_normal as u64,
             game: bucket.games.iter().max_by_key(|(_, ms)| **ms).map(|(game, _)| game.clone()).unwrap_or_default(),
+            capture_acquired: bucket.capture_counts[0] as u64,
+            capture_rejected_timestamps: bucket.capture_counts[1] as u64,
+            capture_callback_errors: bucket.capture_counts[2] as u64,
         };
         if let Some(session) = &mut self.session {
             session.minutes += 1;
@@ -676,6 +711,34 @@ mod tests {
     }
 
     const T0: i64 = 1_800_000_000_000 - 1_800_000_000_000 % 60_000;
+
+    #[test]
+    fn a_rebuilt_silent_capture_reports_why_it_was_silent() {
+        let mut recorder = Recorder::default();
+        recorder.observe(&sample(true, json!({ "captureStallRestarts": 0, "captureAcquiredUpdates": 100, "captureNonMonotonicTimestamps": 0 })), T0, &scrubber(), || "s".into());
+        // Windows kept delivering, and every frame was rejected as stale.
+        let stalled = json!({
+            "captureStallRestarts": 1, "captureLastStallSilenceMs": 3000, "captureLastStallAcquired": 180,
+            "captureLastStallRejectedTimestamps": 180, "captureLastStallCallbackErrors": 0,
+            "captureAcquiredUpdates": 280, "captureNonMonotonicTimestamps": 180, "gpuPriorityForeground": "deadlock.exe",
+        });
+        let out = recorder.observe(&sample(true, stalled.clone()), T0 + 2_000, &scrubber(), || unreachable!());
+        let event = out
+            .iter()
+            .find_map(|record| match &record.body {
+                Body::Event(event) if event.code == "capture_restarted" => Some(event),
+                _ => None,
+            })
+            .expect("a capture_restarted event");
+        assert_eq!(event.level, Level::Warn);
+        assert_eq!((event.data["silenceMs"].as_u64(), event.data["acquired"].as_u64(), event.data["rejectedTimestamps"].as_u64()), (Some(3000), Some(180), Some(180)));
+        assert_eq!(event.data["game"], "deadlock.exe");
+        // The same counters again: no second event, and the minute sums them.
+        let out = recorder.observe(&sample(true, stalled), T0 + 60_000, &scrubber(), || unreachable!());
+        assert!(codes(&out).iter().all(|code| *code != "capture_restarted"));
+        let Body::Minute(minute) = &out[0].body else { panic!("expected a minute: {out:?}") };
+        assert_eq!((minute.capture_acquired, minute.capture_rejected_timestamps, minute.capture_callback_errors), (180, 180, 0));
+    }
 
     #[test]
     fn a_session_produces_minutes_from_counter_deltas() {

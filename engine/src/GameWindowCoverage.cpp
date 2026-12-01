@@ -38,8 +38,8 @@ std::string describe(HWND window) {
 }  // namespace
 
 GameWindowCoverage gameWindowCoverage(HWND game, HMONITOR monitor) {
-    if (!game || !IsWindow(game) || !IsWindowVisible(game) || IsIconic(game)) return { false, "game window hidden" };
-    if (GetAncestor(GetForegroundWindow(), GA_ROOT) != game) return { false, "game not foreground" };
+    if (!game || !IsWindow(game) || !IsWindowVisible(game) || IsIconic(game)) return { false, "game window hidden", {}, false };
+    if (GetAncestor(GetForegroundWindow(), GA_ROOT) != game) return { false, "game not foreground", {}, false };
     DWORD affinity = WDA_NONE;
     if (GetWindowDisplayAffinity(game, &affinity) && affinity != WDA_NONE) {
         return { false, "game window is hidden from capture" };

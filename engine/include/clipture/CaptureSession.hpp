@@ -37,6 +37,11 @@ struct CaptureRuntimeStats {
     uint64_t recreationAttempts = 0;
     uint64_t recreationSuccesses = 0;
     uint64_t fallbackCount = 0;
+    uint64_t stallRestarts = 0;
+    uint64_t lastStallSilenceMs = 0;
+    uint64_t lastStallAcquired = 0;
+    uint64_t lastStallRejectedTimestamps = 0;
+    uint64_t lastStallCallbackErrors = 0;
     std::string clockMode = "capture-sampled";
     bool recordingGameWindow = false;
     int64_t recordedSourceSince100ns = 0;  // monotonic; 0 when unknown
@@ -75,6 +80,10 @@ public:
     // Monitor WGC records this window's frames instead of the desktop while it
     // covers the monitor unobstructed; null clears it. Never restarts capture.
     void setHybridGameWindow(void* window);
+    // The known game window in front on the captured monitor, or null. Lets
+    // capture tell a frozen source from a still desktop (CaptureStallWatch),
+    // whether or not hybrid capture is on.
+    void setForegroundGameWindow(void* window);
     void setTargetFps(int fps);
     void stop();
 

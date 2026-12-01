@@ -207,6 +207,11 @@ export interface EngineDiagnostics {
   captureRecreationAttempts: number;
   captureRecreationSuccesses: number;
   captureFallbacks: number;
+  captureStallRestarts?: number;
+  captureLastStallSilenceMs?: number;
+  captureLastStallAcquired?: number;
+  captureLastStallRejectedTimestamps?: number;
+  captureLastStallCallbackErrors?: number;
   captureClockMode: string;
   captureClockTickRequests: number;
   captureClockTickWakeups: number;

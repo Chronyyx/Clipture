@@ -116,6 +116,7 @@ add_executable(clipture_engine
   src/GameWindowCoverage.cpp
   src/OverlayCompositor.cpp
   src/OverlayWindowCapture.cpp
+  src/BackendWait.cpp
   src/WgcCaptureBackend.cpp
   src/WgcFramePreparation.cpp
 )
@@ -199,6 +200,10 @@ if(BUILD_TESTING)
   target_include_directories(clipture_source_timestamp_tests PRIVATE include)
   target_compile_features(clipture_source_timestamp_tests PRIVATE cxx_std_20)
   add_test(NAME clipture_source_timestamp COMMAND clipture_source_timestamp_tests)
+  add_executable(clipture_capture_stall_watch_tests tests/CaptureStallWatchTests.cpp)
+  target_include_directories(clipture_capture_stall_watch_tests PRIVATE include)
+  target_compile_features(clipture_capture_stall_watch_tests PRIVATE cxx_std_20)
+  add_test(NAME clipture_capture_stall_watch COMMAND clipture_capture_stall_watch_tests)
   add_executable(clipture_tone_curve_tests tests/ToneCurveControlTests.cpp)
   target_include_directories(clipture_tone_curve_tests PRIVATE include)
   target_compile_features(clipture_tone_curve_tests PRIVATE cxx_std_20)
