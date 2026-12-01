@@ -14,7 +14,7 @@ interface MixedAudioChunkRequest {
   controller: AbortController;
 }
 
-interface MixedAudioOptions {
+export interface MixedAudioOptions {
   videoRef: RefObject<HTMLVideoElement | null>;
   enabled: boolean;
   chunkUrl: string;
@@ -225,8 +225,8 @@ export function useMixedAudioPlayback({
     const index = indexForTime(video.currentTime);
     if (!chunkCacheRef.current.has(index)) {
       primingPlayRef.current = true;
+      // Still shown as starting (the pause below keeps it so).
       if (!video.paused) video.pause();
-      onPlayingChange(false);
       await loadChunk(index, generation);
       if (requestId !== playRequestRef.current || generation !== generationRef.current || !playbackRequestedRef.current) {
         if (requestId === playRequestRef.current) primingPlayRef.current = false;

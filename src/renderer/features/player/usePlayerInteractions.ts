@@ -62,8 +62,12 @@ export function usePlayerInteractions({
   function togglePlayback() {
     const video = videoRef.current;
     if (!video) return;
-    if (!video.paused) {
+    // A clip still loading to play shows as playing; a click stops it rather
+    // than asking it to start again.
+    const starting = playbackRequestedRef.current && !video.error && !video.ended;
+    if (!video.paused || starting) {
       playbackRequestedRef.current = false;
+      setPlaying(false);
       mixed.cancelPlayRequest();
       video.pause();
       if (mixedEnabled) mixed.stop();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { PlayerVideoSurface } from './PlayerVideoSurface';
-import { useMixedAudioPlayback } from './useMixedAudioPlayback';
+import { useClipAudioPlayback } from './useClipAudioPlayback';
 import { usePlayerInteractions } from './usePlayerInteractions';
 
 interface MediaPlayerProps {
@@ -32,13 +32,14 @@ export function MediaPlayer({
 }: MediaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackRequestedRef = useRef(true);
-  const [playing, setPlaying] = useState(false);
+  // It starts by itself; shown starting until it plays.
+  const [playing, setPlaying] = useState(true);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(durationHint);
   const [volume, setVolume] = useState(initialVolume);
   const mixedEnabled = mixedAudio && Boolean(audioChunkUrl);
 
-  const mixed = useMixedAudioPlayback({
+  const mixed = useClipAudioPlayback({
     videoRef,
     enabled: mixedEnabled,
     chunkUrl: audioChunkUrl,

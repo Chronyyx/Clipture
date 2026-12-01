@@ -34,6 +34,8 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let invoke_client = client.clone();
     let setup_client = client.clone();
     let close_client = client.clone();
+    let clip_audio = super::clip_audio::Player::new(client.clone());
+    let page_audio = clip_audio.clone();
     let builder = super::worker_media::register(tauri::Builder::default(), client.clone());
     let application = builder
         .invoke_handler(move |invoke| {
@@ -45,6 +47,17 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 return true;
             };
             let args = args.clone();
+            if let Some(action) = command.strip_prefix(super::clip_audio::PREFIX) {
+                let action = action.to_owned();
+                let player = clip_audio.clone();
+                tauri::async_runtime::spawn(async move {
+                    match super::clip_audio::invoke(&player, &action, args).await {
+                        Ok(value) => invoke.resolver.resolve(value),
+                        Err(error) => invoke.resolver.reject(error),
+                    }
+                });
+                return true;
+            }
             let client = invoke_client.clone();
             let settings_window = invoke.message.webview().window();
             let is_settings = command == "get_settings" || command == "save_settings";
@@ -94,7 +107,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "main",
                 WebviewUrl::App("index.html".into()),
             )
-            .title("")
+            .title("Clipture")
             .visible(false)
             // Aero clears its background so the desktop shows round its shell;
             // every other theme paints the window opaque.
@@ -104,6 +117,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             .min_inner_size(980.0, 640.0)
             .data_directory(webview_directory.clone())
             .on_page_load(move |window, payload| {
+                // A reloaded page has forgotten the clip it was playing.
+                if payload.event() == tauri::webview::PageLoadEvent::Started {
+                    page_audio.close();
+                }
                 #[cfg(debug_assertions)]
                 if smoke && payload.event() == tauri::webview::PageLoadEvent::Finished {
                     let _ = window.eval(include_str!("../smoke.js"));

@@ -1,3 +1,4 @@
+mod audio_output;
 mod child_job;
 pub(crate) mod dpapi;
 mod elevate;
@@ -30,3 +31,4 @@ pub use icons::WindowsIconSource;
 pub use notification::NativeNotificationSink;
 pub use system_info::{game_bar_background_recording, HostSystemInfo};
 pub use wave_sound::WindowsWaveSoundSink;
+pub use audio_output::AudioOutput;

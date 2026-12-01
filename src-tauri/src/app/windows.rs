@@ -24,7 +24,7 @@ pub fn open_main(app: &AppHandle) -> AppResult<()> {
 
     let builder =
         WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::App("index.html".into()))
-            .title("")
+            .title("Clipture")
             .background_color(tauri::webview::Color(17, 17, 16, 255))
             .inner_size(1240.0, 780.0)
             .min_inner_size(980.0, 640.0)

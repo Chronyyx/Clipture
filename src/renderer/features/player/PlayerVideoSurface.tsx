@@ -124,8 +124,9 @@ export function PlayerVideoSurface({
           }
           void mixed.restart();
         }}
-        onPause={() => {
-          setPlaying(false);
+        onPause={(event) => {
+          // Paused only to load audio first: it is still starting.
+          setPlaying(playbackRequestedRef.current && !event.currentTarget.ended);
           if (mixedEnabled) mixed.stop();
         }}
         onLoadedMetadata={(event) => {
@@ -154,6 +155,7 @@ export function PlayerVideoSurface({
         onRateChange={(event) => {
           if (mixedEnabled && !event.currentTarget.paused) void mixed.restart();
         }}
+        onError={() => setPlaying(false)}
         onEnded={() => {
           playbackRequestedRef.current = false;
           setPlaying(false);

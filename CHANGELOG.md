@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.9.9] - 2026-12-01
+
+### Player
+
+- **Clip sound reaches your stream:** Sharing the Clipture window in Discord sent the picture but no sound when you played a clip; only sharing the whole screen did. Discord takes the sound of the app that owns the window, and clips played their sound from a separate WebView2 process that Windows does not count as part of it. Clipture now plays clip audio itself, from the window's own process, so a window share carries it. The audio follows the video, holds the picture for a moment after a seek until the sound is ready, and uses nothing while paused.
+- **Faster seeking far into a clip:** Seeking near the end of a long clip waited while the clip's audio was read from the very start. Clipture now jumps close to the spot first, so the sound is ready 2 to 3 times sooner on a two-minute clip, and more on longer ones.
+- **A clip shows it is starting:** Opening a clip took a moment before it played, and the player showed a play button meanwhile, so people pressed it. The player now shows the pause button as soon as a clip starts loading, and pressing it stops the clip instead of starting the wait again.
+
+### Window
+
+- **Named in screen share pickers:** Discord's share picker listed the Clipture window without a name and with a blank icon. The window now has its name and logo again, still without a title or icon drawn in its caption.
+
 ## [1.9.8] - 2026-12-01
 
 ### Recording

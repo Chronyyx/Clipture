@@ -8,6 +8,7 @@ import type {
   ClipTrimResult,
   ClipSettings,
   ClipSoundOption,
+  ClipAudioApi,
   CliptureApi,
   DisplayDevice,
   EngineDiagnostics,
@@ -85,6 +86,23 @@ function isUrl(value: string) {
   return /^(?:asset|blob|clipture-media|data|file|https?|tauri):/i.test(value);
 }
 
+/** Answered by the window's own process, never forwarded to the host. */
+function createClipAudio(): ClipAudioApi {
+  const send = <T>(action: string, args?: Record<string, unknown>) =>
+    invoke<T>('clip_audio_' + action, args).catch((error) => {
+      throw new HostCapabilityError('tauri', 'clipAudio', error, 'clip_audio_' + action);
+    });
+  return {
+    prepare: (source, time) => send<boolean>('prepare', { ...source, time }),
+    play: (source, time, rate) => send<void>('play', { ...source, time, rate }),
+    sync: (time, rate) => send<void>('sync', { time, rate }),
+    pause: () => send<void>('pause'),
+    levels: (volume, gains) => send<void>('levels', { volume, gains: gains ?? null }),
+    peaks: () => send<number[]>('peaks'),
+    close: () => send<void>('close')
+  };
+}
+
 function resourceUrl(value: string): string {
   return !value || isUrl(value) ? value : convertFileSrc(value);
 }
@@ -123,6 +141,7 @@ export function createTauriAdapter(): CliptureApi {
       };
     },
     releasePlaybackCache: () => call<boolean>('releasePlaybackCache'),
+    clipAudio: createClipAudio(),
     getClipRepairStatus: () => call<ClipRepairStatus>('getClipRepairStatus'),
     checkClipLayouts: () => call<ClipRepairStatus>('checkClipLayouts'),
     fixClipLayouts: () => call<ClipRepairStatus>('fixClipLayouts'),

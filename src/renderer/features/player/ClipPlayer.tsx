@@ -12,7 +12,7 @@ import { TrimEditor } from './TrimEditor';
 import { useClipWaveform } from './clipWaveform';
 import { useClipMix } from './useClipMix';
 import { useClipTrim } from './useClipTrim';
-import { useMixedAudioPlayback } from './useMixedAudioPlayback';
+import { useClipAudioPlayback } from './useClipAudioPlayback';
 import { usePlayerInteractions } from './usePlayerInteractions';
 import { preparePlayback } from './preparePlayback';
 
@@ -75,7 +75,7 @@ export function ClipPlayer({
 
   const tracksApart = mixedPlayback && Boolean(mix.previewGains) && trackChunkSeconds > 0;
 
-  const mixed = useMixedAudioPlayback({
+  const mixed = useClipAudioPlayback({
     videoRef,
     enabled: mixedPlayback,
     chunkUrl: tracksApart ? withTracksApart(mixedAudioChunkUrl) : mixedAudioChunkUrl,
@@ -123,7 +123,8 @@ export function ClipPlayer({
     setTrackChunkSeconds(0);
     setWaveformUrl(undefined);
     setKeyframeTimes(undefined);
-    setPlaying(false);
+    // It starts by itself: show it starting, so nobody clicks play to pause it.
+    setPlaying(true);
     setCurrentTime(0);
     setDuration(clip.durationSeconds);
     playbackRequestedRef.current = true;

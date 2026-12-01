@@ -1,7 +1,7 @@
 //! Window chrome: the caption's colours and icon, the window's shape and its
 //! Windows 11 border.
 use windows::Win32::{
-    Foundation::{HWND, LPARAM, POINT, WPARAM},
+    Foundation::{HWND, POINT},
     Graphics::{
         Dwm::{
             DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE,
@@ -9,15 +9,16 @@ use windows::Win32::{
         },
         Gdi::{CreatePolygonRgn, SetWindowRgn, WINDING},
     },
-    UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SendMessageW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, ICON_SMALL,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_SETICON,
-        WS_EX_DLGMODALFRAME,
+    UI::{
+        Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON},
+        WindowsAndMessaging::{
+            SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+        },
     },
 };
 
 /// Preserve native caption hit testing, snap, system menu and taskbar identity.
-/// Only the small caption icon is cleared; the large taskbar icon is retained.
+/// The caption draws no title or icon; the window still has both.
 pub(crate) fn style_main_caption(raw: *mut std::ffi::c_void, rgb: u32) {
     let hwnd = HWND(raw);
     let red = (rgb >> 16) & 255;
@@ -36,14 +37,17 @@ pub(crate) fn style_main_caption(raw: *mut std::ffi::c_void, rgb: u32) {
         ] {
             let _ = DwmSetWindowAttribute(hwnd, attribute, std::ptr::from_ref(&value).cast(), 4);
         }
-        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_DLGMODALFRAME.0 as isize);
-        // The previous HICON is owned by the runtime; do not destroy it.
-        SendMessageW(
+        // The caption shows neither title nor icon, but the window keeps both:
+        // the taskbar, Alt+Tab and screen-share pickers (Discord) name it by them.
+        let options = WTA_OPTIONS {
+            dwFlags: WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON,
+            dwMask: WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON,
+        };
+        let _ = SetWindowThemeAttribute(
             hwnd,
-            WM_SETICON,
-            Some(WPARAM(ICON_SMALL as usize)),
-            Some(LPARAM(0)),
+            WTA_NONCLIENT,
+            std::ptr::from_ref(&options).cast(),
+            std::mem::size_of::<WTA_OPTIONS>() as u32,
         );
         let _ = SetWindowPos(
             hwnd,

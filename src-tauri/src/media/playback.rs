@@ -255,16 +255,21 @@ impl MediaService {
             OsString::from("-loglevel"),
             OsString::from("error"),
         ];
+        // Jump near the chunk (fast), then trim the rest exactly after the
+        // filters: their alignment keeps MP4 edit-list gaps and late-starting
+        // tracks in place, as seeking only after them did, but without
+        // decoding the clip from its start for a chunk near its end.
+        let jump = (start - SEEK_PREROLL_SECONDS).max(0.0);
+        let input_seek = (jump > 0.0).then(|| [OsString::from("-ss"), OsString::from(format!("{jump:.6}"))]);
         let mut job = FfmpegJob::new(
             "mixed audio preview",
-            head.into_iter().chain(library_input(path)).chain([
+            head.into_iter().chain(input_seek.into_iter().flatten()).chain(library_input(path)).chain([
                 OsString::from("-filter_complex"),
                 OsString::from(filter),
                 OsString::from("-map"),
                 OsString::from("[aout]"),
-                // Output-side seeking preserves MP4 edit-list gaps.
                 OsString::from("-ss"),
-                OsString::from(format!("{start:.6}")),
+                OsString::from(format!("{:.6}", start - jump)),
                 OsString::from("-t"),
                 OsString::from(format!("{duration:.6}")),
                 OsString::from("-vn"),
@@ -358,6 +363,10 @@ impl MediaService {
 }
 
 /// Each track aligned like the mix, as stereo, side by side in one stream.
+/// Audio decoded before a chunk's start and trimmed off, so the decoder has
+/// settled by the first sample kept.
+const SEEK_PREROLL_SECONDS: f64 = 2.0;
+
 fn track_audio_filter(indexes: &[u8]) -> String {
     let aligned: Vec<_> = indexes
         .iter()

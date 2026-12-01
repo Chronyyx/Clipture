@@ -658,6 +658,30 @@ export interface ActiveProcess {
   executablePath?: string;
 }
 
+/** A clip's audio chunks: `url` answers `start`/`duration` queries. */
+export interface ClipAudioSource {
+  url: string;
+  chunkSeconds: number;
+  duration: number;
+}
+
+/** Native clip audio that follows the video: the page says where the video
+ * is and the host plays the matching audio. */
+export interface ClipAudioApi {
+  /** Loads the audio under `time`; true once it can play at once. */
+  prepare(source: ClipAudioSource, time: number): Promise<boolean>;
+  play(source: ClipAudioSource, time: number, rate: number): Promise<void>;
+  /** Where the video is; the audio jumps there if it drifted. */
+  sync(time: number, rate: number): Promise<void>;
+  pause(): Promise<void>;
+  /** Overall volume, and each track's level when the chunks hold tracks apart. */
+  levels(volume: number, gains?: number[]): Promise<void>;
+  /** Each track's peak since the last call, after its level. */
+  peaks(): Promise<number[]>;
+  /** Stops and frees the clip's audio. */
+  close(): Promise<void>;
+}
+
 export interface CliptureApi {
   /** Refresh failures reject; adapters must not fabricate an offline engine
    * snapshot. A received degraded snapshot remains authoritative. */
@@ -681,6 +705,10 @@ export interface CliptureApi {
    * `waveformUrl` serves the clip's audio as peaks (`{ seconds, peaks }`). */
   clipPlaybackUrl(filePath: string, audioTracks: string[]): Promise<{ url: string; mixed: boolean; message: string; audioChunkUrl?: string; audioChunkSeconds?: number; audioTrackIndexes?: number[]; trackChunkSeconds?: number; waveformUrl?: string; keyframeTimes?: number[] }>;
   releasePlaybackCache(): Promise<boolean>;
+  /** Plays a clip's audio chunks in the window's own process, so a screen
+   * share of the window carries the sound. Hosts without it leave it out and
+   * the page mixes the chunks itself. */
+  clipAudio?: ClipAudioApi;
   getClipRepairStatus(): Promise<ClipRepairStatus>;
   /** Reads each clip's index only; never modifies files. */
   checkClipLayouts(): Promise<ClipRepairStatus>;

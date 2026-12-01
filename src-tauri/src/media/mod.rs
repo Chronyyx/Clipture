@@ -1,4 +1,5 @@
 mod audio_extract;
+pub mod clip_audio;
 mod base64;
 mod edit_lists;
 mod ffmpeg;

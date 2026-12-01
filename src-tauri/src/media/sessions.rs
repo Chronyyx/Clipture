@@ -125,7 +125,11 @@ impl MediaSessionRegistry {
             .to_owned();
         validate_unchanged_regular_file(&path, &path)?;
         let indexes = selected_audio_indexes(audio_tracks);
-        let mixed = indexes.len() > 1 || (indexes.len() == 1 && !playback_patches.is_empty());
+        // Any audio plays from chunks, never the video element: the window's
+        // own process plays them, so a screen share of it carries the sound
+        // (ADR 0036). WebView2 plays media from a process Windows does not
+        // count as the window's.
+        let mixed = !indexes.is_empty();
         let id = random_token();
         let mut sessions = self
             .sessions

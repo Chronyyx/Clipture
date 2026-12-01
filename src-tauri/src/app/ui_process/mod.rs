@@ -2,6 +2,7 @@
 mod client;
 mod controller;
 mod admission;
+mod clip_audio;
 mod dispatch;
 mod media_dispatch;
 mod output;
