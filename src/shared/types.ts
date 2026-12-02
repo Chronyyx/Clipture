@@ -212,6 +212,10 @@ export interface EngineDiagnostics {
   captureLastStallAcquired?: number;
   captureLastStallRejectedTimestamps?: number;
   captureLastStallCallbackErrors?: number;
+  /** Monitor capture rebuilt because the displays changed (a monitor switched off or on). */
+  captureDisplayRestarts?: number;
+  /** Empty, or why a silent capture was not rebuilt: no-game, not-in-front, minimized, other-monitor. */
+  captureStallHeldReason?: string;
   captureClockMode: string;
   captureClockTickRequests: number;
   captureClockTickWakeups: number;

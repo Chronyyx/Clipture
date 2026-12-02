@@ -120,6 +120,9 @@ pub struct Recorder {
     target_fps: u32,
     /// The engine's cumulative present count at the last sample.
     presents: Option<f64>,
+    /// The engine's last reason for not rebuilding a silent capture, so each
+    /// reason is reported once per silence.
+    stall_held: String,
     /// The last sample could not tell a still screen from a frozen capture:
     /// ask the engine for the game's GPU share on the next one.
     stale_suspect: bool,
@@ -260,7 +263,7 @@ impl Recorder {
 
     /// Every counter the recorder diffs, so the first sample sets a baseline.
     fn counter_keys() -> impl Iterator<Item = &'static str> {
-        ["droppedFrames", "captureStallRestarts"]
+        ["droppedFrames", "captureStallRestarts", "captureDisplayRestarts"]
             .into_iter()
             .chain(REASONS.iter().map(|(_, field)| *field))
             .chain(COUNTER_EVENTS.iter().map(|(field, _, _)| *field))
@@ -410,6 +413,26 @@ impl Recorder {
                 event = event.with("game", game);
             }
             self.event(&mut out, now_ms, event);
+        }
+        // A monitor switched off or on, or another display change: monitor
+        // capture was rebuilt for it (ADR 0037).
+        let display_restarts = self.delta(diagnostics, "captureDisplayRestarts");
+        if display_restarts > 0.0 && !baseline {
+            let mut event = Event::new(Level::Info, "capture_display_rebuilt");
+            event.count = display_restarts as u32;
+            self.event(&mut out, now_ms, event);
+        }
+        // Capture has been silent past the stall watch's delay with a game in
+        // front, yet the watch held off: a blind spot like the HMONITOR one
+        // that froze a recording for five hours (ADR 0037).
+        let held = text(diagnostics, "captureStallHeldReason");
+        let game = text(diagnostics, "gpuPriorityForeground");
+        if held != self.stall_held {
+            if !held.is_empty() && !game.is_empty() && !baseline {
+                let event = Event::new(Level::Warn, "capture_rebuild_held").with("reason", held.clone()).with("game", game);
+                self.event(&mut out, now_ms, event);
+            }
+            self.stall_held = held;
         }
         let gpu_starved = self.delta(diagnostics, "gpuStarvationLossyWindows");
         // A gauge, not a counter: what matters is the replay buffer starting
@@ -738,6 +761,31 @@ mod tests {
         assert!(codes(&out).iter().all(|code| *code != "capture_restarted"));
         let Body::Minute(minute) = &out[0].body else { panic!("expected a minute: {out:?}") };
         assert_eq!((minute.capture_acquired, minute.capture_rejected_timestamps, minute.capture_callback_errors), (180, 180, 0));
+    }
+
+    #[test]
+    fn display_rebuilds_and_held_rebuilds_are_reported_once() {
+        let mut recorder = Recorder::default();
+        recorder.observe(&sample(true, json!({ "captureDisplayRestarts": 0 })), T0, &scrubber(), || "s".into());
+        let rebuilt = json!({ "captureDisplayRestarts": 1, "captureStallHeldReason": "other-monitor", "gpuPriorityForeground": "roblox.exe" });
+        let out = recorder.observe(&sample(true, rebuilt.clone()), T0 + 2_000, &scrubber(), || unreachable!());
+        assert!(codes(&out).iter().any(|code| code == "capture_display_rebuilt"));
+        let held = out
+            .iter()
+            .find_map(|record| match &record.body {
+                Body::Event(event) if event.code == "capture_rebuild_held" => Some(event),
+                _ => None,
+            })
+            .expect("a capture_rebuild_held event");
+        assert_eq!((held.level, held.data["reason"].as_str(), held.data["game"].as_str()), (Level::Warn, Some("other-monitor"), Some("roblox.exe")));
+        // Still held for the same reason: neither event again.
+        let out = recorder.observe(&sample(true, rebuilt), T0 + 4_000, &scrubber(), || unreachable!());
+        assert!(codes(&out).iter().all(|code| code != "capture_rebuild_held" && code != "capture_display_rebuilt"));
+        // Held with no game in front (a still desktop) is normal: no event.
+        let mut quiet = Recorder::default();
+        quiet.observe(&sample(true, json!({})), T0, &scrubber(), || "s".into());
+        let out = quiet.observe(&sample(true, json!({ "captureStallHeldReason": "no-game" })), T0 + 2_000, &scrubber(), || unreachable!());
+        assert!(codes(&out).iter().all(|code| code != "capture_rebuild_held"));
     }
 
     #[test]

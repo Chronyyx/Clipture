@@ -49,6 +49,8 @@ struct Diagnostics {
     uint64_t captureLastStallAcquired = 0;
     uint64_t captureLastStallRejectedTimestamps = 0;
     uint64_t captureLastStallCallbackErrors = 0;
+    uint64_t captureDisplayRestarts = 0;
+    std::string captureStallHeldReason;
     std::string captureClockMode = "capture-sampled";
     uint64_t captureClockTickRequests = 0;
     uint64_t captureClockTickWakeups = 0;

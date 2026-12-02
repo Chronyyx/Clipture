@@ -186,6 +186,8 @@ void Engine::refreshPacketCounts() {
     diagnostics_.captureLastStallAcquired = captureStats.lastStallAcquired;
     diagnostics_.captureLastStallRejectedTimestamps = captureStats.lastStallRejectedTimestamps;
     diagnostics_.captureLastStallCallbackErrors = captureStats.lastStallCallbackErrors;
+    diagnostics_.captureDisplayRestarts = captureStats.displayRestarts;
+    diagnostics_.captureStallHeldReason = captureStats.stallHeldReason;
     diagnostics_.captureClockMode = captureStats.clockMode;
     diagnostics_.captureClockTickRequests = captureStats.clockTickRequests;
     diagnostics_.captureClockTickWakeups = captureStats.clockTickWakeups;

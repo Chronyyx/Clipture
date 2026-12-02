@@ -42,6 +42,9 @@ struct CaptureRuntimeStats {
     uint64_t lastStallAcquired = 0;
     uint64_t lastStallRejectedTimestamps = 0;
     uint64_t lastStallCallbackErrors = 0;
+    uint64_t displayRestarts = 0;
+    // Empty, or why a silent capture was not rebuilt (stallHoldName).
+    std::string stallHeldReason;
     std::string clockMode = "capture-sampled";
     bool recordingGameWindow = false;
     int64_t recordedSourceSince100ns = 0;  // monotonic; 0 when unknown

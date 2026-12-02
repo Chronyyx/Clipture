@@ -1,4 +1,5 @@
 #include "CaptureBackend.hpp"
+#include "DisplayChangeWatcher.hpp"
 #include "clipture/platform/windows/MonitorIdentity.hpp"
 #include "clipture/GpuTextureReadState.hpp"
 #include "clipture/CapturePipelinePolicy.hpp"
@@ -392,6 +393,7 @@ void CaptureSharedState::setSelectedOutput(const SelectedOutput& output) {
         displayName = output.displayName;
         refreshNumerator = output.refreshNumerator;
         refreshDenominator = std::max<uint32_t>(1, output.refreshDenominator);
+        recordedOutputRect = output.desc.DesktopCoordinates;
     }
     activeMonitor.store(output.desc.Monitor, std::memory_order_release);
 }
@@ -414,8 +416,27 @@ void CaptureSharedState::wakeBackend() {
     if (backendWakeEvent) SetEvent(backendWakeEvent);
 }
 
+CaptureSharedState::CaptureSharedState() {
+    // A display change wakes the backend, which rebuilds monitor capture.
+    if (backendWakeEvent) display_changes::subscribe(backendWakeEvent);
+}
+
 CaptureSharedState::~CaptureSharedState() {
-    if (backendWakeEvent) CloseHandle(backendWakeEvent);
+    if (backendWakeEvent) {
+        display_changes::unsubscribe(backendWakeEvent);
+        CloseHandle(backendWakeEvent);
+    }
+}
+
+const char* stallHoldName(StallHold hold) {
+    switch (hold) {
+        case StallHold::NoGame: return "no-game";
+        case StallHold::NotInFront: return "not-in-front";
+        case StallHold::Minimized: return "minimized";
+        case StallHold::OtherMonitor: return "other-monitor";
+        case StallHold::None: break;
+    }
+    return "";
 }
 
 bool CaptureSharedState::selectFrameTimestamp(
@@ -514,6 +535,8 @@ CaptureRuntimeStats CaptureSharedState::snapshot() const {
     result.lastStallAcquired = lastStallAcquired.load(std::memory_order_relaxed);
     result.lastStallRejectedTimestamps = lastStallRejectedTimestamps.load(std::memory_order_relaxed);
     result.lastStallCallbackErrors = lastStallCallbackErrors.load(std::memory_order_relaxed);
+    result.displayRestarts = displayRestarts.load(std::memory_order_relaxed);
+    result.stallHeldReason = stallHoldName(stallHeld.load(std::memory_order_relaxed));
     if (auto* tickGate = captureTickGate.load(std::memory_order_acquire)) {
         const auto tickStats = tickGate->stats();
         result.clockMode = tickStats.active

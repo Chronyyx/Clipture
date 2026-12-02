@@ -61,9 +61,13 @@ void Engine::gameDetectionLoop() {
             }
             if (captureSession_) {
                 // Whatever the capture policy: a silent capture is rebuilt only
-                // with a game in front (CaptureStallWatch).
+                // with a game in front (CaptureStallWatch). Its monitor is not
+                // matched by handle here: a display change can hand the same
+                // monitor a new one, which kept a frozen capture from being
+                // rebuilt for hours. The stall watch compares screen areas.
+                const HWND game = foreground.window;
                 captureSession_->setForegroundGameWindow(
-                    detectForegroundGameCaptureTarget(foreground, foregroundIsKnownGame, activeMonitor).window);
+                    foregroundIsKnownGame && game && IsWindowVisible(game) && !IsIconic(game) ? game : nullptr);
             }
             if (experimentalGameWindowCaptureEnabled()) {
                 const auto gameCaptureTarget =

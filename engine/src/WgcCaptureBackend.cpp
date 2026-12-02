@@ -1,5 +1,6 @@
 #include "WgcCaptureBackend.hpp"
 #include "BackendWait.hpp"
+#include "DisplayChangeWatcher.hpp"
 #include "GameFrameProbe.hpp"
 #include "GameWindowCoverage.hpp"
 #include "OverlayWindowCapture.hpp"
@@ -29,6 +30,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 
@@ -304,19 +306,26 @@ struct WgcCaptureBackend::Impl {
     // wakes. Nothing polls for it (CaptureStallWatch).
     void watchForStall() {
         if (window || restartRequested.load(std::memory_order_relaxed)) return;
+        const int64_t now100ns = monotonicNow100ns();
+        // A source that just started (a rebuild, a hybrid switch) has had no
+        // chance to publish yet: silence counts from its start at the earliest.
+        const int64_t lastFresh100ns = std::max(
+            shared->lastPublishedSteady100ns.load(std::memory_order_acquire),
+            shared->recordedSourceSince100ns.load(std::memory_order_relaxed));
+        // Pictures flow again: nothing is being held back.
+        if (now100ns - lastFresh100ns < CaptureStallWatch::kFirstDelay100ns) {
+            shared->stallHeld.store(StallHold::None, std::memory_order_relaxed);
+        }
         const CaptureStallWatch::Counters counters {
             shared->acquiredUpdates.load(std::memory_order_relaxed),
             shared->nonMonotonicTimestamps.load(std::memory_order_relaxed),
             shared->callbackErrors.load(std::memory_order_relaxed),
         };
-        const auto stall = shared->stallWatch.tick(
-            monotonicNow100ns(),
-            shared->lastPublishedSteady100ns.load(std::memory_order_acquire),
-            counters,
-            [this] {
-                const auto game = static_cast<HWND>(shared->foregroundGameWindow.load(std::memory_order_acquire));
-                return game && GetForegroundWindow() == game && !IsIconic(game);
-            });
+        const auto stall = shared->stallWatch.tick(now100ns, lastFresh100ns, counters, [this] {
+            const StallHold hold = stallHold();
+            shared->stallHeld.store(hold, std::memory_order_relaxed);
+            return hold == StallHold::None;
+        });
         if (!stall) return;
         shared->lastStallSilenceMs.store(static_cast<uint64_t>(stall->silence100ns / 10'000), std::memory_order_relaxed);
         shared->lastStallAcquired.store(stall->during.acquired, std::memory_order_relaxed);
@@ -329,6 +338,26 @@ struct WgcCaptureBackend::Impl {
                   << " errors=" << stall->during.callbackErrors << "); rebuilding.\n";
         restartRequested.store(true, std::memory_order_release);
         shared->wakeBackend();
+    }
+
+    // Asked only once capture has been silent past the stall watch's delay.
+    StallHold stallHold() const {
+        const auto gameWindow = static_cast<HWND>(shared->foregroundGameWindow.load(std::memory_order_acquire));
+        if (!gameWindow) return StallHold::NoGame;
+        if (GetForegroundWindow() != gameWindow) return StallHold::NotInFront;
+        if (IsIconic(gameWindow)) return StallHold::Minimized;
+        RECT gameRect {};
+        RECT recorded {};
+        {
+            std::lock_guard lock(shared->stateMutex);
+            recorded = shared->recordedOutputRect;
+        }
+        RECT overlap {};
+        if (GetWindowRect(gameWindow, &gameRect) && !IsRectEmpty(&recorded) &&
+            !IntersectRect(&overlap, &gameRect, &recorded)) {
+            return StallHold::OtherMonitor;
+        }
+        return StallHold::None;
     }
 
     static void closePending(PendingFrame pending) {
@@ -894,6 +923,12 @@ BackendOutcome WgcCaptureBackend::run(std::stop_token stopToken) {
     constexpr auto kCoveragePoll = std::chrono::milliseconds(25);
     // Only where Windows cannot signal device removal.
     constexpr auto kDeviceCheckPoll = std::chrono::milliseconds(1000);
+    // A monitor switched on or off sends several display changes in a row;
+    // monitor capture is rebuilt once, this long after the last of them.
+    constexpr auto kDisplaySettle = std::chrono::milliseconds(750);
+    uint64_t seenDisplayChanges = display_changes::generation();
+    std::optional<std::chrono::steady_clock::time_point> displayRebuildAt;
+    bool displayRestart = false;
     BackendWait wait(impl_->shared->backendWakeEvent, impl_->d3dDevice.Get());
     std::stop_callback wakeOnStop(stopToken, [shared = impl_->shared] { shared->wakeBackend(); });
     auto nextDeviceCheck = std::chrono::steady_clock::now() + kDeviceCheckPoll;
@@ -916,11 +951,32 @@ BackendOutcome WgcCaptureBackend::run(std::stop_token stopToken) {
                 break;
             }
         }
-        if (gameInFront) wait.poll(kCoveragePoll);
-        else if (!wait.signalsDeviceRemoval()) wait.wait(kDeviceCheckPoll);
-        else wait.wait(std::nullopt);
+        if (!impl_->window) {
+            if (const uint64_t changes = display_changes::generation(); changes != seenDisplayChanges) {
+                seenDisplayChanges = changes;
+                displayRebuildAt = now + kDisplaySettle;
+            }
+            if (displayRebuildAt && now >= *displayRebuildAt) {
+                displayRestart = true;
+                break;
+            }
+        }
+        std::optional<std::chrono::milliseconds> timeout;
+        if (gameInFront) timeout = kCoveragePoll;
+        else if (!wait.signalsDeviceRemoval()) timeout = kDeviceCheckPoll;
+        if (displayRebuildAt) {
+            const auto settle = std::chrono::ceil<std::chrono::milliseconds>(*displayRebuildAt - now);
+            timeout = timeout ? std::min(*timeout, settle) : settle;
+        }
+        if (gameInFront) wait.poll(*timeout);
+        else wait.wait(timeout);
     }
     if (stopToken.stop_requested()) return BackendOutcome::Stopped;
+    if (displayRestart && !impl_->failed.load(std::memory_order_acquire)) {
+        ++impl_->shared->displayRestarts;
+        std::cerr << "[capture] Displays changed; rebuilding WGC monitor capture." << std::endl;
+        return BackendOutcome::Restart;
+    }
     if (!impl_->failed.load(std::memory_order_acquire) && impl_->restartRequested.load(std::memory_order_acquire)) {
         return BackendOutcome::Restart;
     }

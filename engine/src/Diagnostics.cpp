@@ -560,6 +560,8 @@ std::string toJson(const Diagnostics& diagnostics) {
         << "\"captureLastStallAcquired\":" << diagnostics.captureLastStallAcquired << ","
         << "\"captureLastStallRejectedTimestamps\":" << diagnostics.captureLastStallRejectedTimestamps << ","
         << "\"captureLastStallCallbackErrors\":" << diagnostics.captureLastStallCallbackErrors << ","
+        << "\"captureDisplayRestarts\":" << diagnostics.captureDisplayRestarts << ","
+        << "\"captureStallHeldReason\":\"" << jsonEscape(diagnostics.captureStallHeldReason) << "\","
         << "\"captureClockMode\":\"" << jsonEscape(diagnostics.captureClockMode) << "\","
         << "\"captureClockTickRequests\":" << diagnostics.captureClockTickRequests << ","
         << "\"captureClockTickWakeups\":" << diagnostics.captureClockTickWakeups << ","

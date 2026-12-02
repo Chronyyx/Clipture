@@ -117,6 +117,7 @@ add_executable(clipture_engine
   src/OverlayCompositor.cpp
   src/OverlayWindowCapture.cpp
   src/BackendWait.cpp
+  src/DisplayChangeWatcher.cpp
   src/WgcCaptureBackend.cpp
   src/WgcFramePreparation.cpp
 )
@@ -213,7 +214,7 @@ if(BUILD_TESTING)
   target_compile_features(clipture_admin_relay_tests PRIVATE cxx_std_20)
   add_test(NAME clipture_admin_relay_protocol COMMAND clipture_admin_relay_tests)
   add_executable(clipture_shared_reader_tests tests/SharedTextureReaderTests.cpp
-    src/SharedTextureReader.cpp src/CaptureBackend.cpp src/FrameQueue.cpp
+    src/SharedTextureReader.cpp src/CaptureBackend.cpp src/DisplayChangeWatcher.cpp src/FrameQueue.cpp
     src/platform/windows/MonitorIdentity.cpp)
   target_include_directories(clipture_shared_reader_tests PRIVATE src include)
   target_compile_features(clipture_shared_reader_tests PRIVATE cxx_std_20)
@@ -240,7 +241,7 @@ if(BUILD_TESTING)
   add_executable(clipture_preparation_gpu_tests
     tests/DesktopPreparationGpuTests.cpp
     src/DesktopFramePreparation.cpp src/WgcFramePreparation.cpp src/OverlayCompositor.cpp src/DesktopPointerCompositor.cpp
-    src/DesktopPointerShape.cpp src/Tonemapper.cpp src/CaptureBackend.cpp src/FrameQueue.cpp
+    src/DesktopPointerShape.cpp src/Tonemapper.cpp src/CaptureBackend.cpp src/DisplayChangeWatcher.cpp src/FrameQueue.cpp
     src/platform/windows/MonitorIdentity.cpp)
   target_include_directories(clipture_preparation_gpu_tests PRIVATE include src)
   target_compile_features(clipture_preparation_gpu_tests PRIVATE cxx_std_20)

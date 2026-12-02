@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+## [1.9.10] - 2026-12-01
+
+### Recording
+
+- **Switching your monitor off no longer freezes the recording:** Turning a monitor off with its power button makes Windows treat it as unplugged, and Clipture's recording of it stopped getting new pictures. The 1.9.8 fix for frozen recordings did not notice, because the monitor came back under a new identity: one recording stayed frozen for five hours while its owner slept with the screens off. Clipture now rebuilds the recording as soon as Windows reports that a monitor went off or came back, and keeps recording the game in the meantime. If every monitor is off, it waits for one to come back instead of giving up.
+- **The frozen-recording check finds the game by where it is on screen:** The check that rebuilds a recording that stopped getting pictures now looks at whether the game covers the recorded monitor, not at the monitor's identity, so a display change can no longer hide the game from it.
+
+### Telemetry
+
+- **Says when a frozen recording was not rebuilt and why:** If the recording has had no new picture for a few seconds with a game in front and Clipture still does not rebuild it, telemetry reports the reason, so a case like the five-hour freeze shows up at once. Rebuilds caused by a monitor switching off or on are reported too.
+
 ## [1.9.9] - 2026-12-01
 
 ### Player

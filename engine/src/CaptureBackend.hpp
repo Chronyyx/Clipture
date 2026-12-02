@@ -45,6 +45,10 @@ HRESULT createD3dDeviceForOutput(
     Microsoft::WRL::ComPtr<ID3D11Device>& device,
     Microsoft::WRL::ComPtr<ID3D11DeviceContext>& context);
 
+// Why the stall watch did not rebuild a silent monitor capture.
+enum class StallHold : uint8_t { None, NoGame, NotInFront, Minimized, OtherMonitor };
+const char* stallHoldName(StallHold hold);
+
 struct CaptureSharedState {
     std::atomic<int> capturedFrames = 0;
     std::atomic<int64_t> lastFramePts100ns = 0;
@@ -80,6 +84,12 @@ struct CaptureSharedState {
     std::atomic<uint64_t> lastStallAcquired = 0;
     std::atomic<uint64_t> lastStallRejectedTimestamps = 0;
     std::atomic<uint64_t> lastStallCallbackErrors = 0;
+    // Monitor capture rebuilt because the displays changed: a monitor switched
+    // off or on, plugged in or out, or a new layout (DisplayChangeWatcher).
+    std::atomic<uint64_t> displayRestarts = 0;
+    // Why the stall watch last held off a rebuild while monitor capture was
+    // silent past its delay; None again once pictures flow.
+    std::atomic<StallHold> stallHeld = StallHold::None;
     // Outlives each backend so the back-off carries across rebuilds. Only the
     // encoder's tick hook touches it.
     CaptureStallWatch stallWatch;
@@ -92,8 +102,9 @@ struct CaptureSharedState {
     // Detected game window that monitor WGC may record in place of the desktop
     // while it covers the monitor unobstructed. Survives backend restarts.
     std::atomic<void*> hybridGameWindow = nullptr;
-    // The known game in front on this monitor at the last detection pass,
+    // The known game in front at the last detection pass, on any monitor and
     // whatever the capture policy (CaptureSession::setForegroundGameWindow).
+    // The stall watch checks its place against `recordedOutputRect`.
     std::atomic<void*> foregroundGameWindow = nullptr;
     // What the recording shows and since when (monotonic), written only when
     // capture starts or hybrid capture switches source.
@@ -121,6 +132,9 @@ struct CaptureSharedState {
     std::string targetName = "Primary display";
     uint32_t refreshNumerator = 0;
     uint32_t refreshDenominator = 1;
+    // Desktop area of the recorded monitor. Compared by area, not HMONITOR:
+    // a display change can give the same monitor a new handle.
+    RECT recordedOutputRect {};
     int64_t activeBackendStarted100ns = 0;
     uint64_t activeBackendPresentBaseline = 0;
     uint64_t activeBackendPublishedBaseline = 0;
@@ -132,7 +146,7 @@ struct CaptureSharedState {
     // Auto-reset: a wake before the wait still ends it (BackendWait).
     HANDLE backendWakeEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     void wakeBackend();
-    CaptureSharedState() = default;
+    CaptureSharedState();
     CaptureSharedState(const CaptureSharedState&) = delete;
     CaptureSharedState& operator=(const CaptureSharedState&) = delete;
     ~CaptureSharedState();

@@ -180,16 +180,29 @@ struct CaptureSession::Impl {
             if (stopToken.stop_requested() || outcome == capture::BackendOutcome::Stopped) break;
 
             if (outcome == capture::BackendOutcome::Restart) {
-                // The source went silent: same backend, fresh device, item and
-                // frame pool. The output is looked up again in case it changed.
+                // The source went silent or the displays changed: same backend,
+                // fresh device, item and frame pool, on the output as it is now
+                // (another monitor while the chosen one is off).
                 shared->beginEpoch();
                 capture::SelectedOutput refreshedOutput;
-                if (capture::selectOutput(monitorId, refreshedOutput)) {
-                    selectedOutput = std::move(refreshedOutput);
-                    shared->setSelectedOutput(selectedOutput);
+                bool waitingForDisplay = false;
+                while (!stopToken.stop_requested() && !capture::selectOutput(monitorId, refreshedOutput)) {
+                    // Every monitor is off: starting on the one that left would
+                    // fail and give up. Wait for a display to come back; a
+                    // display change or stop wakes this (DisplayChangeWatcher).
+                    if (!waitingForDisplay) {
+                        std::cerr << "[capture] No display to record; waiting for one.\n";
+                        waitingForDisplay = true;
+                    }
+                    std::stop_callback wakeOnStop(stopToken, [this] { shared->wakeBackend(); });
+                    if (!stopToken.stop_requested()) WaitForSingleObject(shared->backendWakeEvent, INFINITE);
                 }
-                std::cerr << "[capture] Restarting " << captureBackendKindName(kind)
-                          << ": the source stopped delivering frames.\n";
+                if (stopToken.stop_requested()) break;
+                selectedOutput = std::move(refreshedOutput);
+                shared->setSelectedOutput(selectedOutput);
+                shared->setCaptureTarget("monitor", selectedOutput.displayName);
+                std::cerr << "[capture] Restarting " << captureBackendKindName(kind) << " on "
+                          << selectedOutput.displayName << ".\n";
                 continue;
             }
 
