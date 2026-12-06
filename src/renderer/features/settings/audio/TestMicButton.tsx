@@ -1,187 +1,83 @@
-import { useEffect, useRef, useState } from "react";
-// @ts-ignore
-import { RNNoiseNode } from "simple-rnnoise-wasm";
-// @ts-ignore
-import workletUrl from "simple-rnnoise-wasm/rnnoise.worklet.js?url";
-// @ts-ignore
-import wasmUrl from "simple-rnnoise-wasm/rnnoise.wasm?url";
+import { useEffect, useState } from "react";
+import type { MicMonitorLevel } from "../../../../shared/types";
+import { clipture } from "../../../platform";
 import { visualizerLevelFromRms } from "./audioMath";
 
 type GateMeterSample = {
   level: number;
   open: boolean;
+  limited: boolean;
 };
 
-const emptyGateMeterSamples = Array.from({ length: 36 }, () => ({ level: 0, open: false }));
+const meterLength = 36;
+const pollIntervalMs = 100;
+const emptyGateMeterSamples: GateMeterSample[] = Array.from({ length: meterLength }, () => ({ level: 0, open: false, limited: false }));
 
+function meterSample(level: MicMonitorLevel): GateMeterSample {
+  return { level: visualizerLevelFromRms(level.input), open: level.open, limited: level.limited };
+}
+
+function meterBarClass(sample: GateMeterSample) {
+  if (!sample.open) return "mic-meter-bar cut";
+  return sample.limited ? "mic-meter-bar open limited" : "mic-meter-bar open";
+}
+
+// The engine plays the processed microphone exactly as clips record it, using
+// the saved settings, so every change on this page is heard as it is made.
+// Bars show the input against the gate threshold; amber bars are where the
+// limiter turned the voice down to stop it clipping.
 export function TestMicButton({
-  volume,
-  voiceIsolation,
-  voiceIsolationWeight,
   noiseGateEnabled,
   autoNoiseGate,
-  noiseGateThreshold,
-  noiseGateDebounceMs
+  noiseGateThreshold
 }: {
-  volume: number;
-  voiceIsolation: boolean;
-  voiceIsolationWeight: number;
   noiseGateEnabled: boolean;
   autoNoiseGate: boolean;
   noiseGateThreshold: number;
-  noiseGateDebounceMs: number;
 }) {
   const [testing, setTesting] = useState(false);
   const [meterSamples, setMeterSamples] = useState<GateMeterSample[]>(emptyGateMeterSamples);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const wetGainRef = useRef<GainNode | null>(null);
-  const dryGainRef = useRef<GainNode | null>(null);
-  const masterGainRef = useRef<GainNode | null>(null);
-  const gateGainRef = useRef<GainNode | null>(null);
-  const gateConfigRef = useRef({ noiseGateEnabled, autoNoiseGate, noiseGateThreshold, noiseGateDebounceMs });
-
-  useEffect(() => {
-    gateConfigRef.current = { noiseGateEnabled, autoNoiseGate, noiseGateThreshold, noiseGateDebounceMs };
-  }, [noiseGateEnabled, autoNoiseGate, noiseGateThreshold, noiseGateDebounceMs]);
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     if (!testing) {
       setMeterSamples(emptyGateMeterSamples);
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-        streamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(console.error);
-        audioContextRef.current = null;
-      }
+      setStatus("");
       return;
     }
 
-    let isCancelled = false;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let since = 0;
 
-    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-      .then(async (stream) => {
-        if (isCancelled) {
-          stream.getTracks().forEach(t => t.stop());
-          return;
+    const poll = async (action: "start" | "poll") => {
+      try {
+        const state = await clipture.micMonitor(action, since);
+        if (cancelled) return;
+        since = state.seq;
+        const incoming = state.levels.map(meterSample);
+        if (incoming.length) {
+          setMeterSamples((samples) => [...samples, ...incoming].slice(-meterLength));
         }
-
-        streamRef.current = stream;
-        const ctx = new AudioContext();
-        audioContextRef.current = ctx;
-
-        const source = ctx.createMediaStreamSource(stream);
-        masterGainRef.current = ctx.createGain();
-        masterGainRef.current.connect(ctx.destination);
-        masterGainRef.current.gain.value = volume;
-        
-        gateGainRef.current = ctx.createGain();
-        gateGainRef.current.connect(masterGainRef.current);
-        
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        source.connect(analyser);
-        
-        const pcmData = new Float32Array(analyser.fftSize);
-        let lastGateOpen = false;
-        let lastVoiceMs = performance.now();
-        let lastMeterUpdateMs = 0;
-        
-        const checkGate = () => {
-          if (isCancelled) return;
-          requestAnimationFrame(checkGate);
-          
-          analyser.getFloatTimeDomainData(pcmData);
-          let sum = 0;
-          for (let i = 0; i < pcmData.length; i++) sum += pcmData[i] * pcmData[i];
-          const rms = Math.sqrt(sum / pcmData.length);
-          
-          const { noiseGateEnabled, autoNoiseGate, noiseGateThreshold, noiseGateDebounceMs } = gateConfigRef.current;
-          const threshold = autoNoiseGate ? 0.01 : noiseGateThreshold;
-          const now = performance.now();
-          const crossedThreshold = rms > threshold;
-          if (crossedThreshold) lastVoiceMs = now;
-          
-          const gateOpen = !noiseGateEnabled || crossedThreshold || now - lastVoiceMs <= noiseGateDebounceMs;
-          if (gateOpen !== lastGateOpen && gateGainRef.current) {
-            lastGateOpen = gateOpen;
-            gateGainRef.current.gain.setTargetAtTime(gateOpen ? 1.0 : 0.0, ctx.currentTime, gateOpen ? 0.015 : 0.05);
-          }
-
-          if (now - lastMeterUpdateMs > 45) {
-            lastMeterUpdateMs = now;
-            const level = visualizerLevelFromRms(rms);
-            setMeterSamples((samples) => [...samples.slice(1), { level, open: gateOpen }]);
-          }
-        };
-        requestAnimationFrame(checkGate);
-
-        if (voiceIsolation) {
-          try {
-            const wasmPromise = fetch(wasmUrl).then(r => r.arrayBuffer()).then(buf => WebAssembly.compile(buf));
-            await RNNoiseNode.register(ctx, [workletUrl, wasmPromise]);
-            if (isCancelled) return;
-            
-            const rnnoise = new RNNoiseNode(ctx);
-            
-            // RNNoise has its own VAD logic we could theoretically hook into, but RMS is fine for UI testing
-            rnnoise.onstatus = (e: any) => {
-              if (gateConfigRef.current.noiseGateEnabled && gateConfigRef.current.autoNoiseGate) {
-                const vadProb = (e as any).data?.vad ?? (typeof (e as any).data === 'number' ? (e as any).data : 0.0);
-                const now = performance.now();
-                if (vadProb > 0.5) lastVoiceMs = now;
-                const gateOpen = vadProb > 0.5 || now - lastVoiceMs <= gateConfigRef.current.noiseGateDebounceMs;
-                if (gateOpen !== lastGateOpen && gateGainRef.current) {
-                  lastGateOpen = gateOpen;
-                  gateGainRef.current.gain.setTargetAtTime(gateOpen ? 1.0 : 0.0, ctx.currentTime, gateOpen ? 0.015 : 0.05);
-                }
-              }
-            };
-            
-            wetGainRef.current = ctx.createGain();
-            dryGainRef.current = ctx.createGain();
-            
-            source.connect(rnnoise);
-            rnnoise.connect(wetGainRef.current);
-            source.connect(dryGainRef.current);
-            
-            wetGainRef.current.connect(gateGainRef.current);
-            dryGainRef.current.connect(gateGainRef.current);
-            
-            wetGainRef.current.gain.value = voiceIsolationWeight;
-            dryGainRef.current.gain.value = 1.0 - voiceIsolationWeight;
-          } catch (e) {
-            console.error("Failed to load RNNoise WASM:", e);
-            source.connect(gateGainRef.current);
-          }
-        } else {
-          source.connect(gateGainRef.current);
-        }
-      })
-      .catch(console.error);
-
-    return () => {
-      isCancelled = true;
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach(t => t.stop());
-        streamRef.current = null;
-      }
-      if (audioContextRef.current) {
-        audioContextRef.current.close().catch(console.error);
-        audioContextRef.current = null;
+        const micOff = /off|unavailable|no microphone/i.test(state.microphone);
+        setStatus(micOff ? state.microphone : state.status === "Listening" ? "" : state.status);
+        // The engine ends the test when its lease lapses (for example after a
+        // slow poll); start it again while this page still wants it.
+        timer = setTimeout(() => void poll(state.active ? "poll" : "start"), pollIntervalMs);
+      } catch (error) {
+        if (cancelled) return;
+        setStatus(error instanceof Error ? error.message : String(error));
+        timer = setTimeout(() => void poll("start"), 1000);
       }
     };
-  }, [testing, voiceIsolation]);
+    void poll("start");
 
-  useEffect(() => {
-    if (testing) {
-      if (masterGainRef.current) masterGainRef.current.gain.value = volume;
-      if (wetGainRef.current) wetGainRef.current.gain.value = voiceIsolationWeight;
-      if (dryGainRef.current) dryGainRef.current.gain.value = 1.0 - voiceIsolationWeight;
-    }
-  }, [volume, voiceIsolationWeight, testing]);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      void clipture.micMonitor("stop").catch(() => undefined);
+    };
+  }, [testing]);
 
   const thresholdPercent = noiseGateEnabled
     ? visualizerLevelFromRms(autoNoiseGate ? 0.01 : noiseGateThreshold) * 100
@@ -189,22 +85,23 @@ export function TestMicButton({
 
   return (
     <div className="mic-test">
-      <div className="mic-visualizer" title="Mic gate preview">
+      <div className="mic-visualizer" title="Mic preview: green passes the gate, amber is smoothed by the limiter">
         <div className="mic-threshold-line" style={{ bottom: `${thresholdPercent}%` }} />
         {meterSamples.map((sample, index) => (
           <span
-            className={sample.open ? "mic-meter-bar open" : "mic-meter-bar cut"}
+            className={meterBarClass(sample)}
             key={index}
             style={{ height: `${Math.max(4, sample.level * 100)}%` }}
           />
         ))}
       </div>
-      <button 
-        className={testing ? "secondary-button active" : "secondary-button"} 
+      <button
+        className={testing ? "secondary-button active" : "secondary-button"}
         onClick={() => setTesting(!testing)}
       >
         {testing ? "Stop Testing" : "Test Mic"}
       </button>
+      {status && <p className="mic-test-status">{status}</p>}
     </div>
   );
 }

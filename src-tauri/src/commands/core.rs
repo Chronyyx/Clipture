@@ -4,8 +4,8 @@ use crate::{
     app,
     commands::{blocking, CommandResult},
     contracts::{
-        AudioInputDevice, ClipSettings, DisplayDevice, EngineDiagnostics, HostInfo, SaveClipResult,
-        SaveSource,
+        AudioInputDevice, ClipSettings, DisplayDevice, EngineDiagnostics, HostInfo, MicMonitorAction,
+        MicMonitorState, SaveClipResult, SaveSource,
     },
     save::SaveIoAnalyzerState,
     state::AppState,
@@ -83,6 +83,19 @@ pub async fn list_audio_input_devices(
     state
         .engine
         .list_audio_input_devices()
+        .await
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn mic_monitor(
+    state: State<'_, AppState>,
+    action: MicMonitorAction,
+    since: Option<u64>,
+) -> CommandResult<MicMonitorState> {
+    state
+        .engine
+        .mic_monitor(action, since.unwrap_or(0))
         .await
         .map_err(|error| error.to_string())
 }

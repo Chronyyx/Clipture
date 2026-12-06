@@ -26,7 +26,7 @@ use super::{
 use crate::{
     contracts::{
         AudioInputDevice, DisplayDevice, EngineConfigure, EngineDiagnostics, EngineStatusEvent,
-        HotkeyEvent, HotkeyStatus, SaveClipResult,
+        HotkeyEvent, HotkeyStatus, MicMonitorAction, MicMonitorState, SaveClipResult,
     },
     error::{AppError, AppResult},
     paths::AppPaths,

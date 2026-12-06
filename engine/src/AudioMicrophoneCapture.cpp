@@ -4,6 +4,9 @@
 #include "clipture/AudioTimeline.hpp"
 #include "clipture/LoopbackSilencePolicy.hpp"
 #include "clipture/MediaClock.hpp"
+#include "clipture/IsolationLoudBypass.hpp"
+#include "clipture/MicLimiter.hpp"
+#include "clipture/MicLoudness.hpp"
 #include "clipture/PcmSampleConverter.hpp"
 #include "clipture/AudioReplayCoordinator.hpp"
 #include "clipture/ProcessSnapshotFeed.hpp"
@@ -149,6 +152,10 @@ void AudioCaptureWorker::runMicrophoneCapture() {
         std::vector<float> rnnoiseFrameOut(static_cast<std::size_t>(rnnoiseFrameSize));
         auto lastRnnoiseQueueLog = std::chrono::steady_clock::now() - std::chrono::seconds(10);
         float currentGateGain = 1.0f;
+        IsolationLoudBypass isolationBypass;
+        MicLoudness micLoudness(mixFormat->nSamplesPerSec);
+        MicLimiter micLimiter(mixFormat->nSamplesPerSec);
+        std::vector<float> monitorFrame(static_cast<std::size_t>(rnnoiseFrameSize));
         int gateHoldFrames = 0;
 
         DWORD taskIndex = 0;
@@ -253,20 +260,40 @@ void AudioCaptureWorker::runMicrophoneCapture() {
                     auto outPcm = packets_.acquirePayload(static_cast<std::size_t>(rnnoiseFrameSize) * outputChannels * sizeof(int16_t));
                     auto* out16 = reinterpret_cast<int16_t*>(outPcm->data());
 
+                    const bool monitoring = micMonitor_.active();
+                    bool limited = false;
+                    const auto isolationRamp = isolationBypass.frame(
+                        rnnoiseFrameIn.data(), rnnoiseFrameSize, mixFormat->nSamplesPerSec,
+                        (isolation && rnnoiseReady) ? weight : 0.0f);
                     for (int j = 0; j < rnnoiseFrameSize; ++j) {
                         const float gateStep = targetGateGain > currentGateGain ? 0.18f : 0.05f;
                         currentGateGain += (targetGateGain - currentGateGain) * gateStep;
 
                         const float original = rnnoiseFrameIn[j];
                         const float processed = (isolation && rnnoiseReady) ? rnnoiseFrameOut[j] : original;
-                        const float w = (isolation && rnnoiseReady) ? weight : 0.0f;
+                        const float w = isolationRamp.at(j, rnnoiseFrameSize);
 
                         float blended = (original * (1.0f - w)) + (processed * w);
-                        blended *= vol * currentGateGain;
-                        const int16_t outVal = processingSampleToS16(blended);
+                        blended = micLoudness.process(blended, vol) * currentGateGain;
+                        const float recorded = micLimiter.process(blended);
+                        if (monitoring) {
+                            monitorFrame[j] = recorded;
+                            limited = limited || micLimiter.gain() < 0.999f;
+                        }
+                        const int16_t outVal = processingSampleToS16(recorded);
                         for (int ch = 0; ch < outputChannels; ++ch) {
                             out16[j * outputChannels + ch] = outVal;
                         }
+                    }
+                    if (monitoring) {
+                        float inputPower = 0.0f;
+                        for (int j = 0; j < rnnoiseFrameSize; ++j) {
+                            const float s = rnnoiseFrameIn[j] / 32768.0f;
+                            inputPower += s * s;
+                        }
+                        micMonitor_.pushFrame(
+                            monitorFrame.data(), rnnoiseFrameSize, mixFormat->nSamplesPerSec,
+                            std::sqrt(inputPower / rnnoiseFrameSize), gateOpen, limited);
                     }
 
                     EncodedPacket packet;

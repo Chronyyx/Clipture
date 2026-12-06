@@ -166,6 +166,7 @@ export function createMockCliptureController(seed: MockCliptureState = {}): Mock
     fixClipLayouts: async () => unavailable('fixClipLayouts'),
     listActiveProcesses: async () => clone(seed.processes ?? []),
     listAudioInputDevices: async () => { await delay(seed.latencyMs); return clone(seed.audioInputs ?? []); },
+    micMonitor: async (_action, since = 0) => ({ active: false, status: 'The mic test needs the desktop app', microphone: '', seq: since, levels: [] }),
     listDisplayDevices: async () => { await delay(seed.latencyMs); return clone(seed.displays ?? []); },
     listClipSounds: async () => clone(seed.sounds ?? []),
     importClipSound: async () => unavailable('importClipSound'),

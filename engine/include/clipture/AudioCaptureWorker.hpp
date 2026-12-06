@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clipture/MicMonitor.hpp"
 #include "clipture/PacketRingBuffer.hpp"
 
 #include <atomic>
@@ -45,6 +46,8 @@ public:
     int packetsCaptured() const;
     std::string status() const;
     std::string microphoneStatus() const;
+    // The settings page's mic test, fed by the mic thread.
+    MicMonitor& micMonitor() { return micMonitor_; }
 
 private:
     struct AppCaptureThread {
@@ -117,6 +120,7 @@ private:
     std::atomic<int> micRefreshVersion_ = 0;
     std::atomic<int> packetsCaptured_ = 0;
     std::string status_ = "Audio capture has not started.";
+    MicMonitor micMonitor_;
 };
 
 }  // namespace clipture

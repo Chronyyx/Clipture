@@ -168,13 +168,9 @@ export function MicrophoneSettingsModal({
 
           <div className='mic-test-row'>
             <TestMicButton
-              volume={volume}
-              voiceIsolation={voiceIsolation}
-              voiceIsolationWeight={voiceIsolationWeight}
               noiseGateEnabled={noiseGateEnabled}
               autoNoiseGate={autoNoiseGate}
               noiseGateThreshold={noiseGateThreshold}
-              noiseGateDebounceMs={noiseGateDebounceMs}
             />
           </div>
         </div>

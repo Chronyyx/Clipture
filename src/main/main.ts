@@ -22,7 +22,7 @@ import { basename, dirname, extname, join, parse, normalize } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { constants as osConstants, cpus, release as osRelease, setPriority, totalmem, version as osVersion } from "node:os";
-import type { ActiveProcess, AudioInputDevice, ClipRecord, ClipSettings, DisplayDevice, EngineDiagnostics, FrameDropAnalysis, SaveClipResult, ClipSoundOption, SaveIoAnalysis, SaveIoAnalyzerState, ThemeFontId, UpdateState } from "../shared/types";
+import type { ActiveProcess, AudioInputDevice, MicMonitorAction, MicMonitorState, ClipRecord, ClipSettings, DisplayDevice, EngineDiagnostics, FrameDropAnalysis, SaveClipResult, ClipSoundOption, SaveIoAnalysis, SaveIoAnalyzerState, ThemeFontId, UpdateState } from "../shared/types";
 import { CaptureAwareNsisUpdater, CaptureAwareUpdateTransfer } from "./CaptureAwareUpdater";
 import { FrameDropDiagnosticsRecorder } from "./FrameDropDiagnostics";
 import { normalizeCaptureFps } from "../shared/capture-fps";
@@ -741,6 +741,13 @@ class EngineClient {
     } catch (error) {
       return [];
     }
+  }
+
+  async micMonitor(action: MicMonitorAction, since = 0): Promise<MicMonitorState> {
+    if (!this.child) this.start();
+    if (!this.child) return { active: false, status: "Engine is not running", microphone: "", seq: since, levels: [] };
+    const command = action === "start" ? "startMicMonitor" : action === "stop" ? "stopMicMonitor" : "getMicMonitorLevels";
+    return await this.request<MicMonitorState>(command, { since });
   }
 
   async listDisplayDevices(): Promise<DisplayDevice[]> {
@@ -3883,6 +3890,10 @@ ipcMain.handle("theme:openFontDownload", async (_event, theme: string) => {
 ipcMain.handle("processes:list", () => listActiveProcesses());
 ipcMain.handle("processes:iconUrl", (_event, processName: string, executablePath?: string) => processIconUrl(processName, executablePath));
 ipcMain.handle("audio:listInputDevices", () => engine.listAudioInputDevices());
+ipcMain.handle("audio:micMonitor", (_event, action: MicMonitorAction, since?: number) => {
+  if (action !== "start" && action !== "poll" && action !== "stop") throw new Error("Unknown mic test action.");
+  return engine.micMonitor(action, Number.isFinite(since) ? Number(since) : 0);
+});
 ipcMain.handle("displays:list", () => engine.listDisplayDevices());
 ipcMain.handle("sounds:list", () => listClipSounds());
 ipcMain.handle("sounds:import", async () => {

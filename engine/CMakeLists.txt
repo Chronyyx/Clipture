@@ -65,6 +65,7 @@ add_executable(clipture_engine
   src/AacEncoderSession.cpp
   src/AudioCaptureWorker.cpp
   src/AudioMicrophoneCapture.cpp
+  src/MicMonitor.cpp
   src/AudioProcessLoopbackCapture.cpp
   src/AudioSystemLoopbackCapture.cpp
   src/AudioReplayCoordinator.cpp
@@ -205,6 +206,22 @@ if(BUILD_TESTING)
   target_include_directories(clipture_capture_stall_watch_tests PRIVATE include)
   target_compile_features(clipture_capture_stall_watch_tests PRIVATE cxx_std_20)
   add_test(NAME clipture_capture_stall_watch COMMAND clipture_capture_stall_watch_tests)
+  add_executable(clipture_mic_limiter_tests tests/audio/MicLimiterTests.cpp)
+  target_include_directories(clipture_mic_limiter_tests PRIVATE include)
+  target_compile_features(clipture_mic_limiter_tests PRIVATE cxx_std_20)
+  add_test(NAME clipture_mic_limiter COMMAND clipture_mic_limiter_tests)
+  add_executable(clipture_mic_loudness_tests tests/audio/MicLoudnessTests.cpp)
+  target_include_directories(clipture_mic_loudness_tests PRIVATE include)
+  target_compile_features(clipture_mic_loudness_tests PRIVATE cxx_std_20)
+  add_test(NAME clipture_mic_loudness COMMAND clipture_mic_loudness_tests)
+  add_executable(clipture_mic_monitor_levels_tests tests/audio/MicMonitorLevelsTests.cpp)
+  target_include_directories(clipture_mic_monitor_levels_tests PRIVATE include)
+  target_compile_features(clipture_mic_monitor_levels_tests PRIVATE cxx_std_20)
+  add_test(NAME clipture_mic_monitor_levels COMMAND clipture_mic_monitor_levels_tests)
+  add_executable(clipture_isolation_loud_bypass_tests tests/audio/IsolationLoudBypassTests.cpp)
+  target_include_directories(clipture_isolation_loud_bypass_tests PRIVATE include)
+  target_compile_features(clipture_isolation_loud_bypass_tests PRIVATE cxx_std_20)
+  add_test(NAME clipture_isolation_loud_bypass COMMAND clipture_isolation_loud_bypass_tests)
   add_executable(clipture_tone_curve_tests tests/ToneCurveControlTests.cpp)
   target_include_directories(clipture_tone_curve_tests PRIVATE include)
   target_compile_features(clipture_tone_curve_tests PRIVATE cxx_std_20)

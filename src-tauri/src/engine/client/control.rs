@@ -41,6 +41,24 @@ impl EngineClient {
             .await
     }
 
+    /// The settings page's mic test (see `MicMonitorState`).
+    pub async fn mic_monitor(
+        self: &Arc<Self>,
+        action: MicMonitorAction,
+        since: u64,
+    ) -> AppResult<MicMonitorState> {
+        if self.paths.test_mode {
+            return Ok(MicMonitorState::unavailable("The mic test is disabled by CLIPTURE_TEST_MODE."));
+        }
+        let command = match action {
+            MicMonitorAction::Start => "startMicMonitor",
+            MicMonitorAction::Poll => "getMicMonitorLevels",
+            MicMonitorAction::Stop => "stopMicMonitor",
+        };
+        self.call(command, &serde_json::json!({ "since": since }), DEFAULT_REQUEST_TIMEOUT)
+            .await
+    }
+
     pub async fn list_display_devices(self: &Arc<Self>) -> AppResult<Vec<DisplayDevice>> {
         if self.paths.test_mode {
             return Ok(Vec::new());

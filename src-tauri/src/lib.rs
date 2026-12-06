@@ -98,6 +98,7 @@ pub fn run() {
             commands::set_save_io_analyzer_armed,
             commands::list_audio_input_devices,
             commands::list_display_devices,
+            commands::mic_monitor,
             commands::save_clip,
             commands::list_clips,
             commands::delete_clips,

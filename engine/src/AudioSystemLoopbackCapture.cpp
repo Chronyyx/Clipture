@@ -4,6 +4,9 @@
 #include "clipture/AudioTimeline.hpp"
 #include "clipture/LoopbackSilencePolicy.hpp"
 #include "clipture/MediaClock.hpp"
+#include "clipture/IsolationLoudBypass.hpp"
+#include "clipture/MicLimiter.hpp"
+#include "clipture/MicLoudness.hpp"
 #include "clipture/PcmSampleConverter.hpp"
 #include "clipture/AudioReplayCoordinator.hpp"
 #include "clipture/ProcessSnapshotFeed.hpp"
@@ -139,6 +142,9 @@ void AudioCaptureWorker::runCapture(bool loopback, const std::string& sourceId,
     const int outputChannelsForSilence = std::min<int>(2, std::max<int>(1, mixFormat->nChannels));
 
     float currentGateGain = 1.0f;
+    IsolationLoudBypass isolationBypass;
+    MicLoudness micLoudness(mixFormat->nSamplesPerSec);
+    MicLimiter micLimiter(mixFormat->nSamplesPerSec);
     int gateHoldFrames = 0;
 
     while (keepRunning()) {
@@ -237,17 +243,20 @@ void AudioCaptureWorker::runCapture(bool loopback, const std::string& sourceId,
                     auto outPcm = packets_.acquirePayload(static_cast<std::size_t>(rnnoiseFrameSize) * outputChannels * sizeof(int16_t));
                     auto* out16 = reinterpret_cast<int16_t*>(outPcm->data());
                     
+                    const auto isolationRamp = isolationBypass.frame(
+                        rnnoiseFrameIn.data(), rnnoiseFrameSize, mixFormat->nSamplesPerSec,
+                        (isolation && rnnoiseReady) ? weight : 0.0f);
                     for (int j = 0; j < rnnoiseFrameSize; ++j) {
                         const float gateStep = targetGateGain > currentGateGain ? 0.18f : 0.05f;
                         currentGateGain += (targetGateGain - currentGateGain) * gateStep;
                         
                         float original = rnnoiseFrameIn[j];
                         float processed = (isolation && rnnoiseReady) ? rnnoiseFrameOut[j] : original;
-                        float w = (isolation && rnnoiseReady) ? weight : 0.0f;
+                        const float w = isolationRamp.at(j, rnnoiseFrameSize);
                         
                         float blended = (original * (1.0f - w)) + (processed * w);
-                        blended *= vol * currentGateGain;
-                        const int16_t outVal = processingSampleToS16(blended);
+                        blended = micLoudness.process(blended, vol) * currentGateGain;
+                        const int16_t outVal = processingSampleToS16(micLimiter.process(blended));
                         for (int ch = 0; ch < outputChannels; ++ch) {
                             out16[j * outputChannels + ch] = outVal;
                         }

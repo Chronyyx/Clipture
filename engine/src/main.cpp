@@ -89,6 +89,24 @@ void respondError(int id, const std::string& error) {
     std::cout << "{\"id\":" << id << ",\"error\":\"" << jsonEscape(error) << "\"}" << std::endl;
 }
 
+// The mic test's state and the meter readings the settings page has not seen.
+std::string micMonitorJson(const clipture::MicMonitor::Snapshot& snapshot, const std::string& microphone) {
+    std::ostringstream json;
+    json << "{\"active\":" << (snapshot.active ? "true" : "false")
+         << ",\"status\":\"" << jsonEscape(snapshot.status) << "\""
+         << ",\"microphone\":\"" << jsonEscape(microphone) << "\""
+         << ",\"seq\":" << snapshot.seq << ",\"levels\":[";
+    for (std::size_t i = 0; i < snapshot.levels.size(); ++i) {
+        const auto& level = snapshot.levels[i];
+        json << (i ? "," : "") << "{\"input\":" << level.inputRms
+             << ",\"peak\":" << level.outputPeak
+             << ",\"open\":" << (level.gateOpen ? "true" : "false")
+             << ",\"limited\":" << (level.limited ? "true" : "false") << "}";
+    }
+    json << "]}";
+    return json.str();
+}
+
 void emitHotkeyEvent(const char* source) {
     std::lock_guard lock(outputMutex);
     std::cout << "{\"event\":\"hotkey\",\"source\":\"" << source << "\"}" << std::endl;
@@ -196,6 +214,15 @@ int main() {
 
             if (type == "listAudioInputDevices") {
                 respond(id, clipture::audioInputDevicesJson());
+                continue;
+            }
+
+            if (type == "startMicMonitor" || type == "stopMicMonitor" || type == "getMicMonitorLevels") {
+                auto* monitor = engine.micMonitor();
+                if (monitor && type == "startMicMonitor") monitor->start();
+                if (monitor && type == "stopMicMonitor") monitor->stop();
+                const auto since = static_cast<uint64_t>(std::max(0, extractInt(request, "since", 0)));
+                respond(id, micMonitorJson(monitor ? monitor->poll(since) : clipture::MicMonitor::Snapshot{}, engine.microphoneStatus()));
                 continue;
             }
 

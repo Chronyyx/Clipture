@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from "electron";
-import type { ClipRecord, ClipSettings, CliptureApi, ThemeFontId } from "../shared/types";
+import type { ClipRecord, ClipSettings, CliptureApi, MicMonitorAction, ThemeFontId } from "../shared/types";
 
 const api: CliptureApi = {
   getDiagnostics: () => ipcRenderer.invoke("engine:getDiagnostics"),
@@ -23,6 +23,7 @@ const api: CliptureApi = {
   fixClipLayouts: () => ipcRenderer.invoke("library:fixClipLayouts"),
   listActiveProcesses: () => ipcRenderer.invoke("processes:list"),
   listAudioInputDevices: () => ipcRenderer.invoke("audio:listInputDevices"),
+  micMonitor: (action: MicMonitorAction, since?: number) => ipcRenderer.invoke("audio:micMonitor", action, since),
   listDisplayDevices: () => ipcRenderer.invoke("displays:list"),
   listClipSounds: () => ipcRenderer.invoke("sounds:list"),
   importClipSound: () => ipcRenderer.invoke("sounds:import"),

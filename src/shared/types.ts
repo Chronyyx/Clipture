@@ -459,6 +459,28 @@ export interface AudioInputDevice {
   matchKey?: string;
 }
 
+export type MicMonitorAction = "start" | "poll" | "stop";
+
+/** About 40 ms of the microphone, as the mic test meters it. */
+export interface MicMonitorLevel {
+  /** RMS of the input before volume, 0..1 of full scale (noise gate scale). */
+  input: number;
+  /** Peak of what is recorded, after loudness and the limiter, 0..1. */
+  peak: number;
+  open: boolean;
+  /** The limiter turned the voice down in this window. */
+  limited: boolean;
+}
+
+export interface MicMonitorState {
+  active: boolean;
+  status: string;
+  microphone: string;
+  /** Pass back as `since` to receive only newer readings. */
+  seq: number;
+  levels: MicMonitorLevel[];
+}
+
 export interface ClipSoundOption {
   id: string;
   label: string;
@@ -720,6 +742,10 @@ export interface CliptureApi {
   fixClipLayouts(): Promise<ClipRepairStatus>;
   listActiveProcesses(): Promise<ActiveProcess[]>;
   listAudioInputDevices(): Promise<AudioInputDevice[]>;
+  /** The mic test: the engine plays the processed mic exactly as it is
+   * recorded. `poll` returns meter readings newer than `since` and keeps it
+   * playing; it stops by itself a few seconds after polls stop. */
+  micMonitor(action: MicMonitorAction, since?: number): Promise<MicMonitorState>;
   listDisplayDevices(): Promise<DisplayDevice[]>;
   listClipSounds(): Promise<ClipSoundOption[]>;
   importClipSound(): Promise<ClipSoundOption | undefined>;

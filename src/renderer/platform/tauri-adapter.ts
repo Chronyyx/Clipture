@@ -2,6 +2,7 @@ import { convertFileSrc, invoke } from '@tauri-apps/api/core';
 import type {
   ActiveProcess,
   AudioInputDevice,
+  MicMonitorState,
   ClipRecord,
   ClipRepairStatus,
   ClipMixResult,
@@ -49,6 +50,7 @@ const commands = {
   fixClipLayouts: 'fix_clip_layouts',
   listActiveProcesses: 'list_active_processes',
   listAudioInputDevices: 'list_audio_input_devices',
+  micMonitor: 'mic_monitor',
   listDisplayDevices: 'list_display_devices',
   listClipSounds: 'list_clip_sounds',
   importClipSound: 'import_clip_sound',
@@ -147,6 +149,7 @@ export function createTauriAdapter(): CliptureApi {
     fixClipLayouts: () => call<ClipRepairStatus>('fixClipLayouts'),
     listActiveProcesses: () => call<ActiveProcess[]>('listActiveProcesses'),
     listAudioInputDevices: () => call<AudioInputDevice[]>('listAudioInputDevices'),
+    micMonitor: (action, since = 0) => call<MicMonitorState>('micMonitor', { action, since }),
     listDisplayDevices: () => call<DisplayDevice[]>('listDisplayDevices'),
     listClipSounds: async () => soundUrls(await call<ClipSoundOption[]>('listClipSounds')),
     importClipSound: async () => {

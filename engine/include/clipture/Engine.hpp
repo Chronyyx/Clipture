@@ -99,6 +99,11 @@ public:
     std::string runningProcessesJson(bool includeExecutablePaths) const;
     std::string processExecutablePathJson(uint32_t processId) const;
     SaveClipResult saveClip(const SaveClipRequest& request);
+    // The settings page's mic test; null without audio capture.
+    MicMonitor* micMonitor() { return audioCaptureWorker_ ? &audioCaptureWorker_->micMonitor() : nullptr; }
+    std::string microphoneStatus() const {
+        return audioCaptureWorker_ ? audioCaptureWorker_->microphoneStatus() : std::string("Audio capture is not running");
+    }
 
 private:
     void arm();

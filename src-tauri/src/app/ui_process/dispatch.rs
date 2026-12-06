@@ -31,6 +31,9 @@ pub async fn invoke(
         )),
         "list_audio_input_devices" => encode(commands::list_audio_input_devices(state).await?),
         "list_display_devices" => encode(commands::list_display_devices(state).await?),
+        "mic_monitor" => encode(
+            commands::mic_monitor(state, argument(&args, "action")?, argument(&args, "since")?).await?,
+        ),
         "save_clip" => {
             let duration = argument::<Option<u32>>(&args, "durationSeconds")?
                 .unwrap_or(state.settings.get().clip_length_seconds);

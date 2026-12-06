@@ -281,3 +281,13 @@
   background: #a85d5d;
   opacity: 0.5;
 }
+
+.mic-meter-bar.open.limited {
+  background: #f0b44c;
+}
+
+.mic-test-status {
+  margin: 0;
+  font-size: 12px;
+  color: #a0a7b4;
+}

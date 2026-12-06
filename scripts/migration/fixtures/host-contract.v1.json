@@ -25,6 +25,7 @@
     { "method": "fixClipLayouts", "transport": "invoke", "channel": "library:fixClipLayouts" },
     { "method": "listActiveProcesses", "transport": "invoke", "channel": "processes:list" },
     { "method": "listAudioInputDevices", "transport": "invoke", "channel": "audio:listInputDevices" },
+    { "method": "micMonitor", "transport": "invoke", "channel": "audio:micMonitor" },
     { "method": "listDisplayDevices", "transport": "invoke", "channel": "displays:list" },
     { "method": "listClipSounds", "transport": "invoke", "channel": "sounds:list" },
     { "method": "importClipSound", "transport": "invoke", "channel": "sounds:import" },

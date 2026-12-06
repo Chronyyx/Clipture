@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.9.11] - 2026-12-06
+
+### Microphone
+
+- **Screams come through:** Voice isolation removed shouting and screaming as if it were background noise. On a recorded scream it cut half of the loud moments, many of them to near silence, so clips sounded like the mic kept cutting out. Isolation now steps aside while your voice is loud and comes back as soon as you are quiet again, so background noise is still removed.
+- **Mic volume no longer distorts loud voices:** Raising mic volume above 100% multiplied everything, so a shout went past the loudest a recording can hold and came out crushed and crackling. The boost now lifts normal talking fully and fades out as you get louder, so a shout keeps its own level and stays much louder than your speech. A limiter smooths any peak that would still go over.
+
+### Settings
+
+- **The mic test plays what clips record:** Test Mic ran its own copy of the mic processing inside the window, which could not clip, so it sounded fine while clips did not. It now plays the recording's own processed mic, follows every setting as you change it, and its meter turns amber where the limiter is working.
+- **No more microphone permission prompt:** The mic test no longer asks for permission to use your microphone, because the window no longer opens the mic itself.
+
 ## [1.9.10] - 2026-12-01
 
 ### Recording
